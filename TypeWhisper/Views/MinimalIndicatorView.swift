@@ -65,6 +65,15 @@ private struct MinimalIndicatorPresentationView: View {
         countdownModel.presentation
     }
 
+    private var showsSiriWave: Bool {
+        guard viewModel.notchIndicatorRightContent == .waveform,
+              !showsExpandedMessage, !presentation.isModelLoading else { return false }
+        switch presentation.state {
+        case .recording, .processing, .inserting: return true
+        default: return false
+        }
+    }
+
     private var recordingWidth: CGFloat {
         if presentation.isPreparingMicrophone {
             return statusLabelWidth
@@ -155,6 +164,8 @@ private struct MinimalIndicatorPresentationView: View {
         if showsExpandedMessage {
             return messageWidth
         }
+
+        if showsSiriWave { return SiriWaveView.capsuleWidth }
 
         switch presentation.state {
         case .recording:
@@ -276,6 +287,12 @@ private struct MinimalIndicatorPresentationView: View {
             .onHover { hovered in
                 viewModel.setActionFeedbackHovered(hovered)
             }
+        } else if showsSiriWave {
+            SiriWaveView(meter: presentation.levelMeter, isRecording: presentation.state == .recording)
+                .frame(width: SiriWaveView.capsuleWidth - 12, height: 30)
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .background(.black.opacity(0.78), in: Capsule())
         } else {
             HStack(spacing: 8) {
                 if let message = errorMessage {

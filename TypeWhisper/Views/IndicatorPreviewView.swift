@@ -229,9 +229,14 @@ struct IndicatorStylePicker: View {
 
             styleTile(.minimal, label: String(localized: "Indicator")) {
                 HStack(spacing: 4) {
-                    tileStatusIndicator(size: 7, cornerRadius: 2)
-                    if dictation.notchIndicatorRightContent != .none {
-                        tileContentLabel(dictation.notchIndicatorRightContent, size: 7)
+                    if dictation.notchIndicatorRightContent == .waveform {
+                        SiriWaveView(meter: nil, isRecording: false)
+                            .frame(width: 42, height: 16)
+                    } else {
+                        tileStatusIndicator(size: 7, cornerRadius: 2)
+                        if dictation.notchIndicatorRightContent != .none {
+                            tileContentLabel(dictation.notchIndicatorRightContent, size: 7)
+                        }
                     }
                 }
                 .padding(.horizontal, 7)
