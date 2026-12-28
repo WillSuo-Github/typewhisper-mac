@@ -288,7 +288,7 @@ private struct MinimalIndicatorPresentationView: View {
                 viewModel.setActionFeedbackHovered(hovered)
             }
         } else if showsSiriWave {
-            SiriWaveView(meter: presentation.levelMeter, isRecording: presentation.state == .recording)
+            SiriWaveView(source: presentation.state == .recording ? .meter(presentation.levelMeter) : .processing)
                 .frame(width: SiriWaveView.capsuleWidth - 12, height: 30)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 3)

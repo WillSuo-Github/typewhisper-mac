@@ -213,7 +213,7 @@
 		9A584149706C7567496E0204 /* XAIPlugin.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9A584149706C7567496E0210 /* XAIPlugin.swift */; };
 		E5A1B2C3D4F5061728394A5B /* NotchIndicatorLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5A1B2C3D4F5061728394A5C /* NotchIndicatorLayout.swift */; };
 			E5A1B2C3D4F5061728394A5D /* NotchIndicatorLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5A1B2C3D4F5061728394A5E /* NotchIndicatorLayoutTests.swift */; };
-			E5A1B2C3D4F5061728394A6D /* AudioWaveformBarModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5A1B2C3D4F5061728394A6E /* AudioWaveformBarModelTests.swift */; };
+			E5A1B2C3D4F5061728394A6D /* SiriWaveMotionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = E5A1B2C3D4F5061728394A6E /* SiriWaveMotionTests.swift */; };
 			3A4B5C6D7E8F901234567890 /* AudioEngineRecoverySupportTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3A4B5C6D7E8F901234567891 /* AudioEngineRecoverySupportTests.swift */; };
 			533A00000000000000000002 /* DictationRecoveryAudioStoreTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 533A00000000000000000001 /* DictationRecoveryAudioStoreTests.swift */; };
 			533A00000000000000000004 /* DictationRecoveryAudioStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 533A00000000000000000003 /* DictationRecoveryAudioStore.swift */; };
@@ -419,7 +419,7 @@
 		AA00000000000000000093 /* main.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB00000000000000000093 /* main.swift */; };
 		7E57A0000000000000000001 /* TestHostIsolation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7E57B0000000000000000001 /* TestHostIsolation.swift */; };
 		AA18710000000000000001 /* AppLanguageReconciliation.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB18710000000000000001 /* AppLanguageReconciliation.swift */; };
-		AA00000000000000000094 /* AudioWaveformView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB00000000000000000094 /* AudioWaveformView.swift */; };
+		AA00000000000000000094 /* SiriWaveMotion.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB00000000000000000094 /* SiriWaveMotion.swift */; };
 		AA00000000000000000095 /* WavEncoder.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB00000000000000000095 /* WavEncoder.swift */; };
 		AA00000000000000000096 /* KeychainService.swift in Sources */ = {isa = PBXBuildFile; fileRef = BB00000000000000000096 /* KeychainService.swift */; };
 		A5C0FFEE0000000000000014 /* APIKeySyncService.swift in Sources */ = {isa = PBXBuildFile; fileRef = A5C0FFEE0000000000000003 /* APIKeySyncService.swift */; };
@@ -1264,7 +1264,7 @@
 		BB00000000000000000093 /* main.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
 		7E57B0000000000000000001 /* TestHostIsolation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TestHostIsolation.swift; sourceTree = "<group>"; };
 		BB18710000000000000001 /* AppLanguageReconciliation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppLanguageReconciliation.swift; sourceTree = "<group>"; };
-		BB00000000000000000094 /* AudioWaveformView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AudioWaveformView.swift; sourceTree = "<group>"; };
+		BB00000000000000000094 /* SiriWaveMotion.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SiriWaveMotion.swift; sourceTree = "<group>"; };
 		BB00000000000000000095 /* WavEncoder.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WavEncoder.swift; sourceTree = "<group>"; };
 		BB00000000000000000096 /* KeychainService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainService.swift; sourceTree = "<group>"; };
 		A5C0FFEE0000000000000003 /* APIKeySyncService.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = APIKeySyncService.swift; sourceTree = "<group>"; };
@@ -1636,7 +1636,7 @@
 		9A584149706C7567496E0213 /* XAIPlugin.bundle */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = XAIPlugin.bundle; sourceTree = BUILT_PRODUCTS_DIR; };
 		E5A1B2C3D4F5061728394A5C /* NotchIndicatorLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = NotchIndicatorLayout.swift; sourceTree = "<group>"; };
 		E5A1B2C3D4F5061728394A5E /* NotchIndicatorLayoutTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = NotchIndicatorLayoutTests.swift; sourceTree = "<group>"; };
-		E5A1B2C3D4F5061728394A6E /* AudioWaveformBarModelTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = AudioWaveformBarModelTests.swift; sourceTree = "<group>"; };
+		E5A1B2C3D4F5061728394A6E /* SiriWaveMotionTests.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = SiriWaveMotionTests.swift; sourceTree = "<group>"; };
 		E808D246301E36546EEB811F /* TestSupport.swift */ = {isa = PBXFileReference; includeInIndex = 1; lastKnownFileType = sourcecode.swift; path = TestSupport.swift; sourceTree = "<group>"; };
 		1D7E0000000000000000000A /* LanguageDetectionPlugin.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LanguageDetectionPlugin.swift; sourceTree = "<group>"; };
 		1D7E0000000000000000000B /* manifest.json */ = {isa = PBXFileReference; lastKnownFileType = text.json; path = manifest.json; sourceTree = "<group>"; };
@@ -2722,7 +2722,7 @@
 				BB00000000000000000091 /* HomeSettingsView.swift */,
 				B7A100000000000000000004 /* StatisticsView.swift */,
 				BB00000000000000000092 /* SetupWizardView.swift */,
-				BB00000000000000000094 /* AudioWaveformView.swift */,
+				BB00000000000000000094 /* SiriWaveMotion.swift */,
 				BB00000000000000000118 /* PromptPalettePanel.swift */,
 				B91F00000000000000000001 /* SelectionPalettePanel.swift */,
 				C10200000000000000000004 /* LastDictationCorrectionPanel.swift */,
@@ -3760,7 +3760,7 @@
 				2F4D6A8B0C1E3F5A7B9D2C51 /* IndicatorTranscriptPreviewSizingTests.swift */,
 					6A7B8C9D0E1F223344556679 /* FloatingPanelSpacePolicyTests.swift */,
 					E5A1B2C3D4F5061728394A5E /* NotchIndicatorLayoutTests.swift */,
-					E5A1B2C3D4F5061728394A6E /* AudioWaveformBarModelTests.swift */,
+					E5A1B2C3D4F5061728394A6E /* SiriWaveMotionTests.swift */,
 					604D00000000000000000001 /* AudioRecorderViewModelTests.swift */,
 					95F44EF3EA282906B1B4D195 /* RecorderFolderStoreTests.swift */,
 					533A00000000000000000001 /* DictationRecoveryAudioStoreTests.swift */,
@@ -6020,7 +6020,7 @@
 				2F4D6A8B0C1E3F5A7B9D2C50 /* IndicatorTranscriptPreviewSizingTests.swift in Sources */,
 					7B8C9D0E1F22334455667790 /* FloatingPanelSpacePolicyTests.swift in Sources */,
 					E5A1B2C3D4F5061728394A5D /* NotchIndicatorLayoutTests.swift in Sources */,
-					E5A1B2C3D4F5061728394A6D /* AudioWaveformBarModelTests.swift in Sources */,
+					E5A1B2C3D4F5061728394A6D /* SiriWaveMotionTests.swift in Sources */,
 					3A4B5C6D7E8F901234567890 /* AudioEngineRecoverySupportTests.swift in Sources */,
 					604D00000000000000000002 /* AudioRecorderViewModelTests.swift in Sources */,
 					064D0B6D217C8D7AB2DBCA40 /* RecorderFolderStoreTests.swift in Sources */,
@@ -6354,7 +6354,7 @@
 				B7A100000000000000000001 /* StatisticsViewModel.swift in Sources */,
 				B7A100000000000000000003 /* StatisticsView.swift in Sources */,
 				AA00000000000000000092 /* SetupWizardView.swift in Sources */,
-				AA00000000000000000094 /* AudioWaveformView.swift in Sources */,
+				AA00000000000000000094 /* SiriWaveMotion.swift in Sources */,
 				AA00000000000000000093 /* main.swift in Sources */,
 				7E57A0000000000000000001 /* TestHostIsolation.swift in Sources */,
 				AA18710000000000000001 /* AppLanguageReconciliation.swift in Sources */,

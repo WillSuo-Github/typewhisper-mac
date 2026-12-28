@@ -317,7 +317,7 @@ enum NotchIndicatorLayout {
     static let notchedClosedHeight: CGFloat = 34
     static let fallbackClosedHeight: CGFloat = 32
     static let fallbackClosedWidth: CGFloat = 200
-    static let compactWaveformWidth: CGFloat = 23
+    static let compactWaveformWidth: CGFloat = 44
     /// On MacBook Pros with a Dynamic Island, macOS widens its island to about
     /// 145 pt while an app records from the microphone (#2001). That is the
     /// width at the 14-inch panel's default scaling of 1512 pt across 302.4 mm,

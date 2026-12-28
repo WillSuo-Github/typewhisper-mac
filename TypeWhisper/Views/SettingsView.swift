@@ -1410,17 +1410,15 @@ struct RecordingSettingsView: View {
                             .foregroundStyle(.secondary)
                             .font(.caption)
 
-                        AudioWaveformView(
-                            audioLevel: audioDevice.previewAudioLevel,
-                            isSetup: false,
-                            compact: true,
-                            color: .green
-                        )
+                        SiriWaveView(source: .input(audioDevice.previewAudioLevel))
+                            .frame(width: 64, height: 22)
+                            .padding(.horizontal, 4)
+                            .background(.black.opacity(0.8), in: Capsule())
                     }
                     .padding(.vertical, 4)
                     .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(AudioWaveformView.levelAccessibilityLabel)
-                    .accessibilityValue(AudioWaveformView.levelAccessibilityValue(audioDevice.previewAudioLevel))
+                    .accessibilityLabel(SiriWaveView.levelAccessibilityLabel)
+                    .accessibilityValue(SiriWaveView.levelAccessibilityValue(audioDevice.previewAudioLevel))
                     .accessibilityAddTraits([.isStaticText, .updatesFrequently])
                 }
 

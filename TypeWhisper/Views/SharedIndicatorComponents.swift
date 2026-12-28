@@ -704,23 +704,6 @@ struct IndicatorDot: View {
     }
 }
 
-/// The waveform of an indicator, fed from the source's level meter. The bars
-/// read the level for every frame, so level updates do not update this view.
-private struct IndicatorWaveform: View {
-    let meter: IndicatorLevelMeter
-    let isPreparingMicrophone: Bool
-    let recordingDuration: TimeInterval
-
-    var body: some View {
-        let isPreparingMicrophone = isPreparingMicrophone
-        let isStarting = recordingDuration < 0.5
-        AudioWaveformView(compact: true) { [meter] in
-            let level = meter.level
-            return (level, isPreparingMicrophone || (isStarting && level < 0.05))
-        }
-    }
-}
-
 // MARK: - Recording Content
 
 struct IndicatorRecordingContent: View {
@@ -750,11 +733,8 @@ struct IndicatorRecordingContent: View {
                     .accessibilityValue(formatDuration(presentation.recordingDuration))
             }
         case .waveform:
-            IndicatorWaveform(
-                meter: presentation.levelMeter,
-                isPreparingMicrophone: presentation.isPreparingMicrophone,
-                recordingDuration: presentation.recordingDuration
-            )
+            SiriWaveView(source: presentation.isPreparingMicrophone ? .processing : .meter(presentation.levelMeter))
+                .frame(width: NotchIndicatorLayout.compactWaveformWidth, height: 16)
         case .profile:
             if let name = presentation.activeRuleName {
                 Text(name)

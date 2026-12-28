@@ -230,7 +230,7 @@ struct IndicatorStylePicker: View {
             styleTile(.minimal, label: String(localized: "Indicator")) {
                 HStack(spacing: 4) {
                     if dictation.notchIndicatorRightContent == .waveform {
-                        SiriWaveView(meter: nil, isRecording: false)
+                        SiriWaveView(source: .preview())
                             .frame(width: 42, height: 16)
                     } else {
                         tileStatusIndicator(size: 7, cornerRadius: 2)
@@ -284,14 +284,8 @@ struct IndicatorStylePicker: View {
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
         case .waveform:
-            HStack(spacing: 1) {
-                ForEach(0..<5, id: \.self) { index in
-                    RoundedRectangle(cornerRadius: 0.7)
-                        .fill(.white.opacity(0.9))
-                        .frame(width: 1.8, height: [3, 6, 8, 5, 3][index])
-                }
-            }
-            .frame(height: 10)
+            SiriWaveView(source: .preview())
+                .frame(width: 18, height: 10)
         case .profile:
             Text("P")
                 .font(.system(size: size * 0.9, weight: .medium))
