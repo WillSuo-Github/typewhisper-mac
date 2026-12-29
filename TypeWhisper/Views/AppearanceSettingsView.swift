@@ -92,11 +92,7 @@ struct AppearanceSettingsView: View {
                 }
                 .pickerStyle(.segmented)
 
-                if dictation.indicatorStyle == .notch, dictation.indicatorTheme != .classic {
-                    Text(String(localized: "The notch itself stays black. The theme applies to the area that expands below it."))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else if dictation.indicatorTheme == .glass {
+                if dictation.indicatorTheme == .glass {
                     Text(String(localized: "Glass follows your system appearance and uses Liquid Glass on macOS 26. Earlier versions show a translucent material."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -133,30 +129,20 @@ struct AppearanceSettingsView: View {
                     Text(String(localized: "Built-in Display")).tag(NotchIndicatorDisplay.builtInScreen)
                 }
 
-                if supportsPositionSelection {
-                    Picker(String(localized: "Position"), selection: $dictation.overlayPosition) {
-                        Text(String(localized: "Top")).tag(OverlayPosition.top)
-                        Text(String(localized: "Bottom")).tag(OverlayPosition.bottom)
-                    }
-                }
-
-                if dictation.indicatorStyle != .minimal {
-                    Picker(String(localized: "Left Side"), selection: $dictation.notchIndicatorLeftContent) {
-                        notchContentPickerOptions
-                    }
+                Picker(String(localized: "Position"), selection: $dictation.overlayPosition) {
+                    Text(String(localized: "Top")).tag(OverlayPosition.top)
+                    Text(String(localized: "Bottom")).tag(OverlayPosition.bottom)
                 }
 
                 Picker(
-                    dictation.indicatorStyle == .minimal
-                        ? localizedAppText("Capsule Content", de: "Kapsel-Inhalt", zh: "胶囊内容")
-                        : String(localized: "Right Side"),
+                    localizedAppText("Capsule Content", de: "Kapsel-Inhalt", zh: "胶囊内容"),
                     selection: $dictation.notchIndicatorRightContent
                 ) {
                     notchContentPickerOptions
                 }
 
                 if NotchIndicatorContent.showsModel(
-                    style: dictation.indicatorStyle,
+                    style: .minimal,
                     left: dictation.notchIndicatorLeftContent,
                     right: dictation.notchIndicatorRightContent
                 ) {

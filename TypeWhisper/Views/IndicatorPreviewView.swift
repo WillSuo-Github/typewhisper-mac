@@ -184,28 +184,24 @@ struct IndicatorOptionTile<Icon: View>: View {
 
 // MARK: - Unified Indicator Style Picker
 
-/// Single unified module combining indicator form factor (Codex, Siri27, Overlay, Notch)
-/// so users pick their floating indicator style in one glance without stacked sub-pickers.
+/// Single unified module offering the two studio capsule styles: Codex and Siri27.
 struct IndicatorStylePicker: View {
     @AppStorage(UserDefaultsKeys.capsuleWaveformStyle) private var waveformStyle: CapsuleWaveformStyle = .siri27
     @ObservedObject private var dictation = DictationViewModel.shared
-    @Environment(\.colorScheme) private var systemColorScheme
-
-    private let notchTileWidth: CGFloat = 86
-    private let compactTileWidth: CGFloat = 76
 
     private var isCodexSelected: Bool {
-        dictation.indicatorStyle == .minimal && waveformStyle == .codex
+        waveformStyle == .codex
     }
 
     private var isSiriSelected: Bool {
-        dictation.indicatorStyle == .minimal && waveformStyle == .siri27
+        waveformStyle == .siri27
     }
 
     var body: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 12) {
             IndicatorOptionTile(
                 label: "Codex",
+                subtitle: localizedAppText("6-bar minimal", de: "6 Balken", zh: "极简音柱"),
                 isSelected: isCodexSelected,
                 action: {
                     dictation.indicatorStyle = .minimal
@@ -216,8 +212,8 @@ struct IndicatorStylePicker: View {
                 HStack {
                     CodexWaveView.thumbnail
                 }
-                .padding(.horizontal, 9)
-                .frame(width: 64, height: 24)
+                .padding(.horizontal, 12)
+                .frame(width: 72, height: 28)
                 .background(.black, in: Capsule())
                 .overlay(
                     Capsule()
@@ -227,6 +223,7 @@ struct IndicatorStylePicker: View {
 
             IndicatorOptionTile(
                 label: "Siri27",
+                subtitle: localizedAppText("Metal spectrum", de: "Metal-Spektrum", zh: "流体光谱"),
                 isSelected: isSiriSelected,
                 action: {
                     dictation.indicatorStyle = .minimal
@@ -235,103 +232,21 @@ struct IndicatorStylePicker: View {
                 }
             ) {
                 SiriWaveView(source: .preview())
-                    .frame(width: 54, height: 20)
+                    .frame(width: 62, height: 24)
                     .padding(.horizontal, 5)
-                    .frame(width: 64, height: 24)
+                    .frame(width: 72, height: 28)
                     .background(.black.opacity(0.88), in: Capsule())
                     .overlay(
                         Capsule()
                             .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5)
                     )
             }
-
-            IndicatorOptionTile(
-                label: String(localized: "Overlay"),
-                isSelected: dictation.indicatorStyle == .overlay,
-                action: { dictation.indicatorStyle = .overlay }
-            ) {
-                HStack(spacing: 4) {
-                    tileStatusIndicator(size: 5, cornerRadius: 1.5)
-                    tileContentLabel(dictation.notchIndicatorLeftContent, size: 7)
-                    Spacer(minLength: 4)
-                    tileContentLabel(dictation.notchIndicatorRightContent, size: 7)
-                }
-                .padding(.horizontal, 7)
-                .frame(width: compactTileWidth, height: 22)
-                .indicatorSurface(theme: dictation.indicatorTheme, shape: Capsule())
-                .environment(\.colorScheme, dictation.indicatorTheme.preferredColorScheme ?? systemColorScheme)
-            }
-
-            IndicatorOptionTile(
-                label: String(localized: "Notch"),
-                isSelected: dictation.indicatorStyle == .notch,
-                action: { dictation.indicatorStyle = .notch }
-            ) {
-                HStack(spacing: 0) {
-                    HStack(spacing: 3) {
-                        tileStatusIndicator(size: 7, cornerRadius: 2)
-                        tileContentLabel(dictation.notchIndicatorLeftContent, size: 7)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.leading, 6)
-
-                    Color.clear.frame(width: 20)
-
-                    tileContentLabel(dictation.notchIndicatorRightContent, size: 7)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                        .padding(.trailing, 6)
-                }
-                .frame(width: notchTileWidth, height: 22)
-                .background(.black)
-                .clipShape(NotchShape(bottomCornerRadius: 6))
-                .environment(\.colorScheme, .dark)
-            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func tileStatusIndicator(size: CGFloat, cornerRadius: CGFloat) -> some View {
-        RoundedRectangle(cornerRadius: cornerRadius)
-            .fill(Color.primary.opacity(0.5))
-            .frame(width: size, height: size)
-    }
-
-    @ViewBuilder
-    private func tileContentLabel(_ content: NotchIndicatorContent, size: CGFloat) -> some View {
-        switch content {
-        case .indicator:
-            Circle()
-                .fill(Color.red)
-                .frame(width: size * 0.7, height: size * 0.7)
-        case .timer:
-            Text("1:23")
-                .font(.system(size: size, weight: .medium).monospacedDigit())
-                .foregroundStyle(Color.primary.opacity(0.72))
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-        case .waveform:
-            SiriWaveView(source: .preview())
-                .frame(width: 18, height: 10)
-        case .profile:
-            Text("P")
-                .font(.system(size: size * 0.9, weight: .medium))
-                .foregroundStyle(.primary)
-                .padding(.horizontal, 3)
-                .padding(.vertical, 1)
-                .background(Color.primary.opacity(0.18), in: Capsule())
-        case .model:
-            HStack(spacing: 1) {
-                Text("M")
-                    .font(.system(size: size * 0.9, weight: .medium))
-                Image(systemName: "chevron.down")
-                    .font(.system(size: size * 0.55, weight: .bold))
+        .onAppear {
+            if dictation.indicatorStyle != .minimal {
+                dictation.indicatorStyle = .minimal
             }
-            .foregroundStyle(.primary)
-            .padding(.horizontal, 3)
-            .padding(.vertical, 1)
-            .background(Color.primary.opacity(0.18), in: Capsule())
-        case .none:
-            Color.clear.frame(width: 0, height: 0)
         }
     }
 }
