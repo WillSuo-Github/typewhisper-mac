@@ -266,10 +266,22 @@ class MinimalIndicatorPanel: NSPanel {
             visibility: vm.notchIndicatorVisibility,
             presentation: presentation
         )
-        if CalendarMeetingCountdownIndicatorPolicy.shouldShow(
-            normalVisibilityAllowsPresentation: normallyVisible,
+        // Once text insertion has already completed with no feedback banner,
+        // dismiss the pure-waveform capsule immediately instead of spinning
+        // through the 1.5s post-insertion checkmark window.
+        let dismissCompletedWaveformInsert = vm.notchIndicatorVisibility == .duringActivity
+            && vm.notchIndicatorRightContent == .waveform
+            && presentation.source == .dictation
+            && presentation.state == .inserting
+            && vm.actionFeedbackMessage == nil
+        let shouldShowPanel = CalendarMeetingCountdownIndicatorPolicy.shouldShow(
+            normalVisibilityAllowsPresentation: normallyVisible && !dismissCompletedWaveformInsert,
             countdownPresented: isMeetingCountdownPresented
-        ) {
+        )
+        CapsuleDiagnostics.log(
+            "panel.visibility state=\(presentation.state) source=\(presentation.source) show=\(shouldShowPanel) dismissInsert=\(dismissCompletedWaveformInsert)"
+        )
+        if shouldShowPanel {
             show()
             pointerTracker.setActive(presentation.tracksPointer(
                 showsModelContent: NotchIndicatorContent.showsModel(

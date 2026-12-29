@@ -87,6 +87,69 @@ struct CodexWaveView: View {
     }
 }
 
+/// Lightweight privacy-safe telemetry for floating capsule timing and audio levels.
+/// Writes numeric diagnostics only (never transcripts or audio) to
+/// `~/Library/Logs/TypeWhisper/capsule-diag.log`, capped at ~200 KB.
+enum CapsuleDiagnostics {
+    private static let queue = DispatchQueue(label: "com.typewhisper.capsule-diag", qos: .utility)
+    private static let maxBytes: UInt64 = 200_000
+
+    private static var logURL: URL {
+        FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Logs/TypeWhisper", isDirectory: true)
+            .appendingPathComponent("capsule-diag.log")
+    }
+
+    static func log(_ message: String) {
+        let ts = ISO8601DateFormatter.string(
+            from: Date(),
+            timeZone: .current,
+            formatOptions: [.withInternetDateTime, .withFractionalSeconds]
+        )
+        let line = "[\(ts)] \(message)\n"
+        queue.async {
+            let url = logURL
+            let dir = url.deletingLastPathComponent()
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            if let attrs = try? FileManager.default.attributesOfItem(atPath: url.path),
+               let size = attrs[.size] as? UInt64, size > maxBytes {
+                try? FileManager.default.removeItem(at: url)
+            }
+            guard let data = line.data(using: .utf8) else { return }
+            if let handle = try? FileHandle(forWritingTo: url) {
+                _ = try? handle.seekToEnd()
+                try? handle.write(contentsOf: data)
+                try? handle.close()
+            } else {
+                try? data.write(to: url, options: .atomic)
+            }
+        }
+    }
+}
+
+/// Unified high-sensitivity voice intensity sampler shared by all studio capsules.
+/// Combines raw RMS headroom (for loud mics) with dB-normalized level (for quiet/Bluetooth mics)
+/// so normal speech always drives clear, responsive motion while silence settles cleanly to 0.
+@MainActor
+func liveCapsuleVoiceIntensity(
+    meter: IndicatorLevelMeter,
+    source: IndicatorPresentationState.Source
+) -> (intensity: Double, rawRMS: Float, meterLevel: Float) {
+    let meterLevel = meter.level
+    if source == .dictation {
+        let rms = DictationViewModel.shared.microphoneRMS
+        guard meter.hasRecentSample || rms > 0.0005 else {
+            return (0, rms, meterLevel)
+        }
+        let rmsIntensity = CodexWaveMotion.intensity(rms: rms)
+        let dbLevel = Double(meterLevel.isFinite ? meterLevel : 0)
+        let dbIntensity = dbLevel > 0.03 ? pow(min(1, (dbLevel - 0.03) / 0.97), 0.78) : 0
+        return (max(rmsIntensity, dbIntensity), rms, meterLevel)
+    }
+    guard meter.hasRecentSample else { return (0, 0, meterLevel) }
+    return (Double(min(1, max(0, meterLevel))), 0, meterLevel)
+}
+
 private struct CodexMeterSurface: NSViewRepresentable {
     let meter: IndicatorLevelMeter
     let source: IndicatorPresentationState.Source
@@ -99,26 +162,29 @@ private struct CodexMeterSurface: NSViewRepresentable {
     func updateNSView(_ view: CodexMeterView, context: Context) {
         view.reduceMotion = reduceMotion
         view.sample = { [meter, source] in
-            guard meter.hasRecentSample else { return 0 }
-            if source == .dictation {
-                return CodexWaveMotion.intensity(rms: DictationViewModel.shared.microphoneRMS)
-            }
-            return Double(meter.level)
+            liveCapsuleVoiceIntensity(meter: meter, source: source)
         }
+        view.ensureRunningIfAttached()
     }
 
     static func dismantleNSView(_ view: CodexMeterView, coordinator: Coordinator) {
-        view.stop()
+        view.stop(reason: "dismantle")
     }
 }
 
-/// Drive only the six layers. Audio samples never invalidate the surrounding SwiftUI panel.
+/// Drive only the six layers on a main-runloop timer so floating non-activating panels
+/// across multiple displays never stall on occlusionState or per-screen CADisplayLink.
 private final class CodexMeterView: NSView {
-    var sample: () -> Double = { 0 }
+    var sample: () -> (intensity: Double, rawRMS: Float, meterLevel: Float) = { (0, 0, 0) }
     var reduceMotion = false
     private var motion = CodexWaveMotion()
-    private var link: CADisplayLink?
+    private var timer: Timer?
     private var previousTime = 0.0
+    private var tickCount = 0
+    private var maxRMS: Float = 0
+    private var maxMeterLevel: Float = 0
+    private var maxIntensity: Double = 0
+    private var maxBarLevel: Double = 0
     private let columns = (0..<CodexWaveMotion.count).map { _ in CALayer() }
 
     override init(frame: NSRect) {
@@ -134,45 +200,68 @@ private final class CodexMeterView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
-        stop()
-        NotificationCenter.default.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: window)
+        if newWindow == nil {
+            stop(reason: "detach")
+        }
         super.viewWillMove(toWindow: newWindow)
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if let window {
-            NotificationCenter.default.addObserver(self, selector: #selector(updatePlayback),
-                name: NSWindow.didChangeOcclusionStateNotification, object: window)
-        }
-        updatePlayback()
+        ensureRunningIfAttached()
     }
 
-    override func viewDidHide() { super.viewDidHide(); stop() }
-    override func viewDidUnhide() { super.viewDidUnhide(); updatePlayback() }
+    override func viewDidHide() { super.viewDidHide(); stop(reason: "hide") }
+    override func viewDidUnhide() { super.viewDidUnhide(); ensureRunningIfAttached() }
 
-    @objc private func updatePlayback() {
-        guard window?.occlusionState.contains(.visible) == true, !isHiddenOrHasHiddenAncestor else {
-            stop()
+    func ensureRunningIfAttached() {
+        guard window != nil, !isHiddenOrHasHiddenAncestor else {
+            stop(reason: "notVisible")
             return
         }
-        guard link == nil else { return }
+        guard timer == nil else { return }
         previousTime = CACurrentMediaTime()
-        let display = displayLink(target: self, selector: #selector(tick(_:)))
-        display.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 30, preferred: 30)
-        link = display
-        display.add(to: .main, forMode: .common)
+        tickCount = 0
+        maxRMS = 0
+        maxMeterLevel = 0
+        maxIntensity = 0
+        maxBarLevel = 0
+        let occ = window?.occlusionState.contains(.visible) == true
+        let vis = window?.isVisible == true
+        CapsuleDiagnostics.log("codex.start winVis=\(vis) occ=\(occ) bounds=\(Int(bounds.width))x\(Int(bounds.height))")
+        let t = Timer(timeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+            self?.tick()
+        }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+        tick()
     }
 
-    func stop() {
-        link?.invalidate()
-        link = nil
+    func stop(reason: String = "stop") {
+        guard timer != nil else { return }
+        timer?.invalidate()
+        timer = nil
+        CapsuleDiagnostics.log(
+            String(
+                format: "codex.stop reason=%@ ticks=%d maxRMS=%.5f maxMeter=%.3f maxInt=%.3f maxBar=%.3f",
+                reason, tickCount, maxRMS, maxMeterLevel, maxIntensity, maxBarLevel
+            )
+        )
     }
 
-    @objc private func tick(_ display: CADisplayLink) {
-        let now = display.targetTimestamp
-        motion.advance(intensity: sample(), elapsed: now - previousTime, reduceMotion: reduceMotion)
+    private func tick() {
+        let now = CACurrentMediaTime()
+        let dt = now - previousTime
         previousTime = now
+        let s = sample()
+        tickCount += 1
+        maxRMS = max(maxRMS, s.rawRMS)
+        maxMeterLevel = max(maxMeterLevel, s.meterLevel)
+        maxIntensity = max(maxIntensity, s.intensity)
+        motion.advance(intensity: s.intensity, elapsed: dt, reduceMotion: reduceMotion)
+        if let peakBar = motion.levels.max() {
+            maxBarLevel = max(maxBarLevel, peakBar)
+        }
         updateColumns()
     }
 

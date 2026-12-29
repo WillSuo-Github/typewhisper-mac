@@ -9,11 +9,7 @@ private func capsuleIntensitySample(
     meter: IndicatorLevelMeter,
     source: IndicatorPresentationState.Source
 ) -> Double {
-    guard meter.hasRecentSample else { return 0 }
-    if source == .dictation {
-        return CodexWaveMotion.intensity(rms: DictationViewModel.shared.microphoneRMS)
-    }
-    return Double(min(1, max(0, meter.level)))
+    liveCapsuleVoiceIntensity(meter: meter, source: source).intensity
 }
 
 // MARK: - Shared Studio Capsule Shell
@@ -356,8 +352,7 @@ private struct PrismMTKViewRepresentable: NSViewRepresentable {
 
         func draw(in view: MTKView) {
             if !parent.mode.isStill && hasRenderedFrame {
-                guard view.window?.occlusionState.contains(.visible) == true,
-                      !view.isHiddenOrHasHiddenAncestor else { return }
+                guard !view.isHiddenOrHasHiddenAncestor else { return }
             }
             guard let pass = view.currentRenderPassDescriptor,
                   let drawable = view.currentDrawable,
@@ -556,6 +551,7 @@ private struct BraunVUMeterSurface: NSViewRepresentable {
             capsuleIntensitySample(meter: meter, source: source)
         }
         view.applyPalette()
+        view.ensureRunningIfAttached()
     }
 
     static func dismantleNSView(_ view: BraunVUMeterNSView, coordinator: Coordinator) {
@@ -570,7 +566,7 @@ private final class BraunVUMeterNSView: NSView {
     var reduceMotion = false
 
     private var motion = BraunVUMotion()
-    private var link: CADisplayLink?
+    private var timer: Timer?
     private var previousTime = 0.0
 
     private let ledHaloLayer = CALayer()
@@ -638,47 +634,40 @@ private final class BraunVUMeterNSView: NSView {
     }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
-        stop()
-        NotificationCenter.default.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: window)
+        if newWindow == nil { stop() }
         super.viewWillMove(toWindow: newWindow)
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if let window {
-            NotificationCenter.default.addObserver(
-                self,
-                selector: #selector(updatePlayback),
-                name: NSWindow.didChangeOcclusionStateNotification,
-                object: window
-            )
-        }
-        updatePlayback()
+        ensureRunningIfAttached()
     }
 
     override func viewDidHide() { super.viewDidHide(); stop() }
-    override func viewDidUnhide() { super.viewDidUnhide(); updatePlayback() }
+    override func viewDidUnhide() { super.viewDidUnhide(); ensureRunningIfAttached() }
 
-    @objc private func updatePlayback() {
-        guard window?.occlusionState.contains(.visible) == true, !isHiddenOrHasHiddenAncestor else {
+    func ensureRunningIfAttached() {
+        guard window != nil, !isHiddenOrHasHiddenAncestor else {
             stop()
             return
         }
-        guard link == nil else { return }
+        guard timer == nil else { return }
         previousTime = CACurrentMediaTime()
-        let display = displayLink(target: self, selector: #selector(tick(_:)))
-        display.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 60, preferred: 60)
-        link = display
-        display.add(to: .main, forMode: .common)
+        let t = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+            self?.tick()
+        }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+        tick()
     }
 
     func stop() {
-        link?.invalidate()
-        link = nil
+        timer?.invalidate()
+        timer = nil
     }
 
-    @objc private func tick(_ display: CADisplayLink) {
-        let now = display.targetTimestamp
+    private func tick() {
+        let now = CACurrentMediaTime()
         motion.advance(
             intensity: sample(),
             elapsed: now - previousTime,
@@ -899,6 +888,7 @@ private struct SilkWaveSurface: NSViewRepresentable {
             capsuleIntensitySample(meter: meter, source: source)
         }
         view.applyPalette()
+        view.ensureRunningIfAttached()
     }
 
     static func dismantleNSView(_ view: SilkWaveNSView, coordinator: Coordinator) {
@@ -913,7 +903,7 @@ private final class SilkWaveNSView: NSView {
     var reduceMotion = false
 
     private var motion = SilkWaveMotion()
-    private var link: CADisplayLink?
+    private var timer: Timer?
     private var previousTime = 0.0
 
     private let axisLayer = CAShapeLayer()
@@ -975,47 +965,40 @@ private final class SilkWaveNSView: NSView {
     }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
-        stop()
-        NotificationCenter.default.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: window)
+        if newWindow == nil { stop() }
         super.viewWillMove(toWindow: newWindow)
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if let window {
-            NotificationCenter.default.addObserver(
-                self,
-                selector: #selector(updatePlayback),
-                name: NSWindow.didChangeOcclusionStateNotification,
-                object: window
-            )
-        }
-        updatePlayback()
+        ensureRunningIfAttached()
     }
 
     override func viewDidHide() { super.viewDidHide(); stop() }
-    override func viewDidUnhide() { super.viewDidUnhide(); updatePlayback() }
+    override func viewDidUnhide() { super.viewDidUnhide(); ensureRunningIfAttached() }
 
-    @objc private func updatePlayback() {
-        guard window?.occlusionState.contains(.visible) == true, !isHiddenOrHasHiddenAncestor else {
+    func ensureRunningIfAttached() {
+        guard window != nil, !isHiddenOrHasHiddenAncestor else {
             stop()
             return
         }
-        guard link == nil else { return }
+        guard timer == nil else { return }
         previousTime = CACurrentMediaTime()
-        let display = displayLink(target: self, selector: #selector(tick(_:)))
-        display.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 60, preferred: 60)
-        link = display
-        display.add(to: .main, forMode: .common)
+        let t = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+            self?.tick()
+        }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+        tick()
     }
 
     func stop() {
-        link?.invalidate()
-        link = nil
+        timer?.invalidate()
+        timer = nil
     }
 
-    @objc private func tick(_ display: CADisplayLink) {
-        let now = display.targetTimestamp
+    private func tick() {
+        let now = CACurrentMediaTime()
         motion.advance(
             intensity: sample(),
             elapsed: now - previousTime,
@@ -1210,6 +1193,7 @@ private struct HaloDotsSurface: NSViewRepresentable {
             capsuleIntensitySample(meter: meter, source: source)
         }
         view.applyPalette()
+        view.ensureRunningIfAttached()
     }
 
     static func dismantleNSView(_ view: HaloDotsNSView, coordinator: Coordinator) {
@@ -1224,7 +1208,7 @@ private final class HaloDotsNSView: NSView {
     var reduceMotion = false
 
     private var motion = HaloDotsMotion()
-    private var link: CADisplayLink?
+    private var timer: Timer?
     private var previousTime = 0.0
 
     private let glowLayers = (0..<HaloDotsMotion.count).map { _ in CALayer() }
@@ -1257,47 +1241,40 @@ private final class HaloDotsNSView: NSView {
     }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
-        stop()
-        NotificationCenter.default.removeObserver(self, name: NSWindow.didChangeOcclusionStateNotification, object: window)
+        if newWindow == nil { stop() }
         super.viewWillMove(toWindow: newWindow)
     }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        if let window {
-            NotificationCenter.default.addObserver(
-                self,
-                selector: #selector(updatePlayback),
-                name: NSWindow.didChangeOcclusionStateNotification,
-                object: window
-            )
-        }
-        updatePlayback()
+        ensureRunningIfAttached()
     }
 
     override func viewDidHide() { super.viewDidHide(); stop() }
-    override func viewDidUnhide() { super.viewDidUnhide(); updatePlayback() }
+    override func viewDidUnhide() { super.viewDidUnhide(); ensureRunningIfAttached() }
 
-    @objc private func updatePlayback() {
-        guard window?.occlusionState.contains(.visible) == true, !isHiddenOrHasHiddenAncestor else {
+    func ensureRunningIfAttached() {
+        guard window != nil, !isHiddenOrHasHiddenAncestor else {
             stop()
             return
         }
-        guard link == nil else { return }
+        guard timer == nil else { return }
         previousTime = CACurrentMediaTime()
-        let display = displayLink(target: self, selector: #selector(tick(_:)))
-        display.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 60, preferred: 60)
-        link = display
-        display.add(to: .main, forMode: .common)
+        let t = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
+            self?.tick()
+        }
+        RunLoop.main.add(t, forMode: .common)
+        timer = t
+        tick()
     }
 
     func stop() {
-        link?.invalidate()
-        link = nil
+        timer?.invalidate()
+        timer = nil
     }
 
-    @objc private func tick(_ display: CADisplayLink) {
-        let now = display.targetTimestamp
+    private func tick() {
+        let now = CACurrentMediaTime()
         motion.advance(
             intensity: sample(),
             elapsed: now - previousTime,

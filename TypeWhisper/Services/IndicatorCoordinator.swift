@@ -376,7 +376,7 @@ final class IndicatorLevelMeter: ObservableObject {
     @Published private(set) var level: Float = 0
 
     private var lastSampleTime = -Double.infinity
-    var hasRecentSample: Bool { ProcessInfo.processInfo.systemUptime - lastSampleTime <= 0.3 }
+    var hasRecentSample: Bool { ProcessInfo.processInfo.systemUptime - lastSampleTime <= 0.6 }
 
     func update(_ level: Float) {
         lastSampleTime = ProcessInfo.processInfo.systemUptime

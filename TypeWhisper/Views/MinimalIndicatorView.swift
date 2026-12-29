@@ -43,7 +43,7 @@ private struct MinimalIndicatorPresentationView: View {
     @ObservedObject private var modelMenu = IndicatorModelMenuController.shared
     @ObservedObject private var countdownModel: CalendarMeetingCountdownModel
     @Environment(\.colorScheme) private var systemColorScheme
-    @AppStorage(UserDefaultsKeys.capsuleWaveformStyle) private var waveformStyle: CapsuleWaveformStyle = .siri27
+    @AppStorage(UserDefaultsKeys.capsuleWaveformStyle) private var waveformStyle: CapsuleWaveformStyle = .codex
     @State private var dotPulse = false
     @State private var revealScale: CGFloat = 1
 
@@ -70,7 +70,8 @@ private struct MinimalIndicatorPresentationView: View {
         guard viewModel.notchIndicatorRightContent == .waveform,
               !showsExpandedMessage, !presentation.isModelLoading else { return false }
         switch presentation.state {
-        case .recording, .processing, .inserting: return true
+        case .recording, .processing: return true
+        case .inserting: return viewModel.notchIndicatorVisibility == .always
         default: return false
         }
     }
@@ -79,14 +80,17 @@ private struct MinimalIndicatorPresentationView: View {
         showsWaveform && waveformStyle != .siri27
     }
 
-    /// Keep the hidden panel completely transparent while idle in activity-only
-    /// mode so SwiftUI never reveals or cross-fades a stale glass pill alongside
-    /// the standalone waveform capsule when a dictation starts.
+    /// Keep the hidden panel completely transparent while idle (or after a clean
+    /// waveform insertion) in activity-only mode so SwiftUI never reveals or
+    /// cross-fades a stale glass pill or extra spinner alongside the capsule.
     private var showsHiddenIdlePlaceholder: Bool {
         guard !showsExpandedMessage else { return false }
         switch presentation.state {
         case .idle, .promptSelection, .promptProcessing:
             return viewModel.notchIndicatorVisibility != .always
+        case .inserting:
+            return viewModel.notchIndicatorRightContent == .waveform
+                && viewModel.notchIndicatorVisibility != .always
         default:
             return false
         }
@@ -381,7 +385,9 @@ private struct MinimalIndicatorPresentationView: View {
                 if presentation.isPreparingMicrophone || presentation.isModelLoading {
                     IndicatorPreparingLabel(presentation: presentation, sizing: sizing)
                 }
-                if !presentation.isPreparingMicrophone && viewModel.notchIndicatorRightContent != .none {
+                if !presentation.isPreparingMicrophone
+                    && viewModel.notchIndicatorRightContent != .none
+                    && !(viewModel.notchIndicatorRightContent == .waveform && waveformStyle != .siri27) {
                     IndicatorRecordingContent(
                         presentation: presentation,
                         content: viewModel.notchIndicatorRightContent,
