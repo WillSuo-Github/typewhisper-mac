@@ -75,7 +75,9 @@ private struct MinimalIndicatorPresentationView: View {
         }
     }
 
-    private var showsCodex: Bool { showsWaveform && waveformStyle == .codex }
+    private var usesStandaloneStudioCapsule: Bool {
+        showsWaveform && waveformStyle != .siri27
+    }
 
     private var recordingWidth: CGFloat {
         if presentation.isPreparingMicrophone {
@@ -168,7 +170,7 @@ private struct MinimalIndicatorPresentationView: View {
             return messageWidth
         }
 
-        if showsWaveform { return showsCodex ? CodexWaveMotion.width : SiriWaveView.capsuleWidth }
+        if showsWaveform { return waveformStyle.capsuleWidth }
 
         switch presentation.state {
         case .recording:
@@ -195,17 +197,17 @@ private struct MinimalIndicatorPresentationView: View {
             .scaleEffect(revealScale, anchor: isTop ? .top : .bottom)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: isTop ? .top : .bottom)
             .environment(\.colorScheme, viewModel.indicatorTheme.preferredColorScheme ?? systemColorScheme)
-            .animation(showsCodex ? nil : IndicatorMotion.expand, value: currentWidth)
+            .animation(usesStandaloneStudioCapsule ? nil : IndicatorMotion.expand, value: currentWidth)
             .animation(.easeInOut(duration: 0.2), value: presentation.state)
             .animation(.easeInOut(duration: 1.0), value: dotPulse)
             .onAppear {
                 // The view joins an ongoing recording when its style becomes active
                 // mid-session; start what the change to .recording would have started.
-                guard presentation.state == .recording, !showsCodex else { return }
+                guard presentation.state == .recording, !usesStandaloneStudioCapsule else { return }
                 IndicatorMotion.startRecordingPulse($dotPulse)
             }
             .onChange(of: presentation.state) {
-                if presentation.state == .recording && !showsCodex {
+                if presentation.state == .recording && !usesStandaloneStudioCapsule {
                     IndicatorMotion.popIn($revealScale)
                     IndicatorMotion.startRecordingPulse($dotPulse)
                 } else {
@@ -248,8 +250,21 @@ private struct MinimalIndicatorPresentationView: View {
 
     @ViewBuilder
     private var content: some View {
-        if showsCodex {
-            CodexWaveView(presentation: presentation)
+        if usesStandaloneStudioCapsule {
+            switch waveformStyle {
+            case .codex:
+                CodexWaveView(presentation: presentation)
+            case .prism:
+                PrismCapsuleView(presentation: presentation, theme: viewModel.indicatorTheme)
+            case .braun:
+                BraunVUCapsuleView(presentation: presentation, theme: viewModel.indicatorTheme)
+            case .silk:
+                SilkCapsuleView(presentation: presentation, theme: viewModel.indicatorTheme)
+            case .halo:
+                HaloCapsuleView(presentation: presentation, theme: viewModel.indicatorTheme)
+            case .siri27:
+                EmptyView()
+            }
         } else {
             contentBody
                 .indicatorSurface(

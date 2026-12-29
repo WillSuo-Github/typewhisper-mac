@@ -184,62 +184,33 @@ struct IndicatorOptionTile<Icon: View>: View {
 
 // MARK: - Unified Indicator Style Picker
 
-/// Single unified module offering the two studio capsule styles: Codex and Siri27.
+/// Single unified Studio Gallery offering all six crafted floating capsule styles.
 struct IndicatorStylePicker: View {
-    @AppStorage(UserDefaultsKeys.capsuleWaveformStyle) private var waveformStyle: CapsuleWaveformStyle = .siri27
+    @AppStorage(UserDefaultsKeys.capsuleWaveformStyle) private var waveformStyle: CapsuleWaveformStyle = .codex
     @ObservedObject private var dictation = DictationViewModel.shared
+    @Environment(\.colorScheme) private var colorScheme
 
-    private var isCodexSelected: Bool {
-        waveformStyle == .codex
-    }
-
-    private var isSiriSelected: Bool {
-        waveformStyle == .siri27
-    }
+    private let columns = [
+        GridItem(.flexible(), spacing: 12),
+        GridItem(.flexible(), spacing: 12),
+        GridItem(.flexible(), spacing: 12)
+    ]
 
     var body: some View {
-        HStack(spacing: 12) {
-            IndicatorOptionTile(
-                label: "Codex",
-                subtitle: localizedAppText("6-bar minimal", de: "6 Balken", zh: "极简音柱"),
-                isSelected: isCodexSelected,
-                action: {
-                    dictation.indicatorStyle = .minimal
-                    waveformStyle = .codex
-                    dictation.notchIndicatorRightContent = .waveform
+        LazyVGrid(columns: columns, spacing: 12) {
+            ForEach(CapsuleWaveformStyle.allCases) { style in
+                IndicatorOptionTile(
+                    label: style.displayName,
+                    subtitle: style.subtitle,
+                    isSelected: waveformStyle == style,
+                    action: {
+                        dictation.indicatorStyle = .minimal
+                        waveformStyle = style
+                        dictation.notchIndicatorRightContent = .waveform
+                    }
+                ) {
+                    thumbnail(for: style)
                 }
-            ) {
-                HStack {
-                    CodexWaveView.thumbnail
-                }
-                .padding(.horizontal, 12)
-                .frame(width: 72, height: 28)
-                .background(.black, in: Capsule())
-                .overlay(
-                    Capsule()
-                        .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5)
-                )
-            }
-
-            IndicatorOptionTile(
-                label: "Siri27",
-                subtitle: localizedAppText("Metal spectrum", de: "Metal-Spektrum", zh: "流体光谱"),
-                isSelected: isSiriSelected,
-                action: {
-                    dictation.indicatorStyle = .minimal
-                    waveformStyle = .siri27
-                    dictation.notchIndicatorRightContent = .waveform
-                }
-            ) {
-                SiriWaveView(source: .preview())
-                    .frame(width: 62, height: 24)
-                    .padding(.horizontal, 5)
-                    .frame(width: 72, height: 28)
-                    .background(.black.opacity(0.88), in: Capsule())
-                    .overlay(
-                        Capsule()
-                            .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5)
-                    )
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -247,6 +218,41 @@ struct IndicatorStylePicker: View {
             if dictation.indicatorStyle != .minimal {
                 dictation.indicatorStyle = .minimal
             }
+        }
+    }
+
+    @ViewBuilder
+    private func thumbnail(for style: CapsuleWaveformStyle) -> some View {
+        switch style {
+        case .codex:
+            HStack {
+                CodexWaveView.thumbnail
+            }
+            .padding(.horizontal, 12)
+            .frame(width: 72, height: 28)
+            .background(.black, in: Capsule())
+            .overlay(
+                Capsule()
+                    .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.65)
+            )
+        case .siri27:
+            SiriWaveView(source: .preview())
+                .frame(width: 64, height: 24)
+                .padding(.horizontal, 5)
+                .frame(width: 76, height: 28)
+                .background(.black.opacity(0.90), in: Capsule())
+                .overlay(
+                    Capsule()
+                        .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.65)
+                )
+        case .prism:
+            PrismCapsuleView.thumbnail(theme: dictation.indicatorTheme, colorScheme: colorScheme)
+        case .braun:
+            BraunVUCapsuleView.thumbnail(theme: dictation.indicatorTheme)
+        case .silk:
+            SilkCapsuleView.thumbnail(theme: dictation.indicatorTheme, colorScheme: colorScheme)
+        case .halo:
+            HaloCapsuleView.thumbnail(theme: dictation.indicatorTheme, colorScheme: colorScheme)
         }
     }
 }

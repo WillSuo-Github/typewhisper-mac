@@ -1,9 +1,48 @@
 import AppKit
 import SwiftUI
 
-enum CapsuleWaveformStyle: String {
-    case siri27
+enum CapsuleWaveformStyle: String, CaseIterable, Identifiable {
     case codex
+    case siri27
+    case prism
+    case braun
+    case silk
+    case halo
+
+    var id: String { rawValue }
+
+    var capsuleWidth: CGFloat {
+        switch self {
+        case .codex: CodexWaveMotion.width
+        case .siri27: SiriWaveView.capsuleWidth
+        case .prism: PrismCapsuleView.width
+        case .braun: BraunVUMotion.width
+        case .silk: SilkWaveMotion.width
+        case .halo: HaloDotsMotion.width
+        }
+    }
+
+    var displayName: String {
+        switch self {
+        case .codex: "Codex"
+        case .siri27: "Siri27"
+        case .prism: "Prism"
+        case .braun: "Braun VU"
+        case .silk: "Silk"
+        case .halo: "Halo"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .codex: localizedAppText("6-bar minimal", de: "6 Balken", zh: "极简音柱")
+        case .siri27: localizedAppText("Metal spectrum", de: "Metal-Spektrum", zh: "流体光谱")
+        case .prism: localizedAppText("Optical ribbon", de: "Optisches Band", zh: "棱镜光带")
+        case .braun: localizedAppText("Studio meter", de: "Studio-Pegel", zh: "博朗仪表")
+        case .silk: localizedAppText("Harmonic curve", de: "Seidenwelle", zh: "丝绸声波")
+        case .halo: localizedAppText("Ripple dots", de: "Lichtpunkte", zh: "星环涟漪")
+        }
+    }
 }
 
 struct CodexWaveView: View {

@@ -140,3 +140,78 @@ fragment float4 siriWaveFragment(VertexOut in [[stage_in]],
     float2 fragCoord = float2(in.position.x, uniforms.iResolution.y - in.position.y);
     return waveMain(fragCoord, uniforms.iResolution, uniforms.iTime, uniforms.level);
 }
+
+// MARK: - Prism Optical Ribbon Shader
+
+struct PrismUniforms {
+    float2 iResolution;
+    float iTime;
+    float level;
+    float lightMode;
+    float processing;
+};
+
+fragment float4 prismWaveFragment(VertexOut in [[stage_in]],
+                                  constant PrismUniforms &u [[buffer(0)]]) {
+    float2 uv = float2(in.position.x, u.iResolution.y - in.position.y) / max(u.iResolution, float2(1.0));
+    // Centered coordinates: x in [-1, 1], y in [-1, 1]
+    float2 p = uv * 2.0 - 1.0;
+
+    // Smooth horizontal Gaussian + cosine window so ribbons taper invisibly at capsule ends.
+    float edgeMask = 1.0 - smoothstep(0.76, 0.98, abs(p.x));
+    float env = cos(W_PI * 0.5 * clamp(abs(p.x) * 1.02, 0.0, 1.0));
+    env = env * env;
+
+    float t = u.iTime;
+    float lvl = clamp(u.level, 0.0, 1.0);
+    float proc = clamp(u.processing, 0.0, 1.0);
+
+    // Three optical caustic ribbons with distinct harmonic wavelengths and drift speeds.
+    float ampBase = mix(0.18, 0.54, lvl) * (1.0 - proc * 0.55);
+
+    float y1 = ampBase * env * (sin(p.x * 3.1 + t * 2.6) * 0.72 + sin(p.x * 5.8 - t * 1.9) * 0.28);
+    float y2 = ampBase * 0.88 * env * (sin(p.x * 2.6 - t * 2.1 + 1.8) * 0.75 + cos(p.x * 4.9 + t * 1.5) * 0.25);
+    float y3 = ampBase * 0.72 * env * (sin(p.x * 3.8 + t * 3.1 + 3.6) * 0.65 + sin(p.x * 6.4 - t * 2.3) * 0.35);
+
+    // Crisp luminous core + soft optical bloom per ribbon.
+    float d1 = abs(p.y - y1);
+    float d2 = abs(p.y - y2);
+    float d3 = abs(p.y - y3);
+
+    float coreWidth = mix(0.036, 0.052, lvl);
+    float bloomWidth = mix(0.16, 0.28, lvl);
+
+    float c1 = exp(-(d1 * d1) / (coreWidth * coreWidth));
+    float c2 = exp(-(d2 * d2) / (coreWidth * coreWidth));
+    float c3 = exp(-(d3 * d3) / (coreWidth * coreWidth));
+
+    float b1 = exp(-(d1 * d1) / (bloomWidth * bloomWidth)) * 0.42;
+    float b2 = exp(-(d2 * d2) / (bloomWidth * bloomWidth)) * 0.38;
+    float b3 = exp(-(d3 * d3) / (bloomWidth * bloomWidth)) * 0.34;
+
+    // Subtle jewel palette for light mode, luminous cyan-iris-pearl palette for dark/glass mode.
+    float3 col1 = mix(float3(0.30, 0.90, 1.00), float3(0.04, 0.56, 0.96), u.lightMode);
+    float3 col2 = mix(float3(0.66, 0.52, 1.00), float3(0.45, 0.28, 0.92), u.lightMode);
+    float3 col3 = mix(float3(1.00, 0.56, 0.86), float3(0.88, 0.24, 0.62), u.lightMode);
+
+    float3 rgb = col1 * (c1 + b1) + col2 * (c2 + b2) + col3 * (c3 + b3);
+
+    // Pearl specular highlight where ribbons cross each other.
+    float overlap = (c1 * c2) + (c2 * c3) + (c1 * c3);
+    float3 pearl = mix(float3(0.95, 0.98, 1.00), float3(0.24, 0.28, 0.58), u.lightMode);
+    rgb += pearl * overlap * mix(0.55, 0.35, u.lightMode);
+
+    // Gentle center shimmer wave when processing transcription.
+    if (proc > 0.01) {
+        float scanX = sin(t * 2.4) * 0.68;
+        float scan = exp(-pow((p.x - scanX) / 0.28, 2.0)) * exp(-pow(p.y / 0.14, 2.0));
+        rgb += mix(float3(0.80, 0.94, 1.0), float3(0.25, 0.45, 0.95), u.lightMode) * scan * proc * 0.9;
+    }
+
+    // Vertical soft vignette so bloom never clips against the top/bottom capsule edge.
+    float vMask = 1.0 - smoothstep(0.65, 1.0, abs(p.y));
+    rgb *= edgeMask * vMask;
+
+    float alpha = clamp(max(rgb.r, max(rgb.g, rgb.b)) * mix(1.05, 1.15, u.lightMode), 0.0, 1.0);
+    return float4(saturate(rgb), alpha);
+}
