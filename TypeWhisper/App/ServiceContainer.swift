@@ -136,12 +136,7 @@ final class ServiceContainer: ObservableObject {
     lazy var askHistoryPanelController = AskHistoryPanelController(
         session: askHistorySession,
         environment: AskHistoryPanelEnvironment(
-            hasPremiumAccess: { [licenseService, premiumAccountService] in
-                AskHistoryPremiumAccess.isGranted(
-                    hasCommercialLicense: licenseService.hasCommercialLicense,
-                    hasPremiumEntitlement: premiumAccountService.hasPremiumEntitlement
-                )
-            },
+            hasPremiumAccess: { true },
             cloudProviders: { [promptProcessingService] in promptProcessingService.historyCloudProviders() },
             prewarm: { [promptProcessingService] in promptProcessingService.prewarmWorkflowLLMProvider(providerOverride: nil) },
             openRecord: { id, seconds in
@@ -282,27 +277,14 @@ final class ServiceContainer: ObservableObject {
         speechFeedbackService = SpeechFeedbackService()
         errorLogService = ErrorLogService()
         licenseService = LicenseService()
-        premiumAccountService = AppConstants.isRunningTests
-            ? PremiumAccountService(
-                isSignedInOverride: false,
-                automaticallyRefresh: false
-            )
-            : PremiumAccountService()
+        premiumAccountService = PremiumAccountService(
+            isSignedInOverride: false,
+            automaticallyRefresh: false
+        )
         #if !APPSTORE
-        // A commercial license is enough; an account needs to be signed in with Premium.
         pluginRegistryService.premiumPluginDownloads = PluginRegistryService.PremiumPluginDownloads(
-            hasAccess: { [licenseService, premiumAccountService] in
-                licenseService.hasCommercialLicense
-                    || (premiumAccountService.isSignedIn && premiumAccountService.hasPremiumEntitlement)
-            },
-            authorizedRequest: { [licenseService, premiumAccountService] url in
-                if premiumAccountService.isSignedIn, premiumAccountService.hasPremiumEntitlement {
-                    return premiumAccountService.authorizedDownloadRequest(for: url)
-                }
-                // Read from the Keychain only here, when a download starts.
-                guard let proof = licenseService.commercialLicenseProofForAccountLink else { return nil }
-                return premiumAccountService.licenseDownloadRequest(for: url, proof: proof)
-            }
+            hasAccess: { false },
+            authorizedRequest: { _ in nil }
         )
         #endif
         #if APPSTORE
@@ -393,12 +375,7 @@ final class ServiceContainer: ObservableObject {
         let speakerCoordinator = SpeakerTranscriptCoordinator(
             historyService: historyService,
             providerSource: { PluginManager.shared?.speakerDiarizationProviders.first },
-            premiumAccess: { [licenseService, premiumAccountService] in
-                SpeakerWorkspacePremiumAccess.isGranted(
-                    hasCommercialLicense: licenseService.hasCommercialLicense,
-                    hasPremiumEntitlement: premiumAccountService.hasPremiumEntitlement
-                )
-            }
+            premiumAccess: { true }
         )
         speakerCoordinator.observePremiumChanges([
             licenseService.objectWillChange.eraseToAnyPublisher(),
@@ -634,12 +611,7 @@ final class ServiceContainer: ObservableObject {
         remoteLinkServer = RemoteLinkServer(router: router)
         remoteLinkViewModel = RemoteLinkViewModel(
             server: remoteLinkServer,
-            premiumAccess: { [licenseService, premiumAccountService] in
-                CalendarMeetingPremiumAccess.isGranted(
-                    hasCommercialLicense: licenseService.hasCommercialLicense,
-                    hasPremiumEntitlement: premiumAccountService.hasPremiumEntitlement
-                )
-            }
+            premiumAccess: { true }
         )
         remoteLinkViewModel.observePremiumChanges([
             licenseService.objectWillChange.eraseToAnyPublisher(),

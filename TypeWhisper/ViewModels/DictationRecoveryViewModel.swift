@@ -273,7 +273,7 @@ final class DictationRecoveryViewModel: ObservableObject {
     }
 
     var canUseAutomaticFallback: Bool {
-        licenseService?.canUseProTranscriptionFallback ?? false
+        true
     }
 
     var automaticFallbackUnavailableMessage: String? {

@@ -676,12 +676,10 @@ struct TypeWhisperApp<WindowConfiguration: ManagedAppWindowSceneConfiguration>: 
         let nextRoute: StartupSheetRoute?
         if manualIOSCompanionRequest {
             nextRoute = .iOSCompanion
-        } else if LicenseService.shared.needsWelcomeSheet {
-            nextRoute = .welcome
         } else if iOSCompanionPromoCoordinator.shouldPresentPrompt, !ManagedLaunchGate.suppressesOptionalPrompts {
             nextRoute = .iOSCompanion
         } else {
-            nextRoute = postUpdatePromptCoordinator.activeSheetRoute
+            nextRoute = nil
         }
 
         startupSheet = nextRoute

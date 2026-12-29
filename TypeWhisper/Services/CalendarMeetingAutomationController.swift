@@ -258,12 +258,7 @@ final class CalendarMeetingAutomationController: ObservableObject {
         self.notificationServiceFactory = notificationServiceFactory
         self.nowProvider = nowProvider
 
-        let accessProvider = premiumAccessProvider ?? {
-            CalendarMeetingPremiumAccess.isGranted(
-                hasCommercialLicense: licenseService.hasCommercialLicense,
-                hasPremiumEntitlement: premiumAccountService.hasPremiumEntitlement
-            )
-        }
+        let accessProvider = premiumAccessProvider ?? { true }
         self.premiumAccessProvider = accessProvider
         hasPremiumAccess = accessProvider()
         startMode = CalendarMeetingStartMode(

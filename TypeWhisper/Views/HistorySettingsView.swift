@@ -11,26 +11,8 @@ struct HistorySettingsView: View {
     @StateObject private var restoreDeleteConfirmation = ActionConfirmation(duration: .seconds(4))
 
     var body: some View {
-        VStack(spacing: 0) {
-            if settingsNavigation.historyPart == .sync {
-                SettingsPremiumPart(
-                    backTitle: String(localized: "History & Sync"),
-                    onBack: { settingsNavigation.historyPart = .history }
-                ) {
-                    PremiumCloudSyncSettingsWindow(
-                        licenseService: .shared,
-                        premiumAccount: ServiceContainer.shared.premiumAccountService,
-                        syncController: syncController,
-                        onManageAccess: { PremiumSettingsWindowManager.shared.present(.access) }
-                    )
-                }
-            } else {
-            PremiumActiveFeatureOverview.link(to: .cloudSync)
-                .padding(.horizontal, SettingsLayoutMetrics.pagePadding)
-                .padding(.top, 14)
-
-            Form {
-                Section(String(localized: "History Workspace")) {
+        Form {
+            Section(String(localized: "History Workspace")) {
                     LabeledContent {
                         Button {
                             ManagedAppWindowOpener.shared.open(id: "history")
@@ -57,7 +39,7 @@ struct HistorySettingsView: View {
                     }
                 }
 
-                Section(String(localized: "Premium Sync")) {
+                Section(localizedAppText("Folder Sync", de: "Ordner-Sync", zh: "文件夹同步")) {
                     Toggle(String(localized: "Sync History & Inbox"), isOn: historySyncBinding)
                         .disabled(syncController.mode == .off || syncController.isSyncing)
 
@@ -67,9 +49,20 @@ struct HistorySettingsView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     } else {
-                        Text(String(localized: "Enable Premium Sync first, then choose whether this Mac participates in History and Inbox sync."))
+                        HStack {
+                            Text(localizedAppText(
+                                "Choose a sync folder first, then enable History and Inbox sync for this Mac.",
+                                de: "Wähle zuerst einen Sync-Ordner aus und aktiviere dann den Verlauf-Sync.",
+                                zh: "请先在「文件夹同步」标签页中选择同步目录，再开启历史记录同步。"
+                            ))
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                            Spacer()
+                            Button(localizedAppText("Configure Folder…", de: "Ordner wählen…", zh: "配置同步文件夹…")) {
+                                settingsNavigation.historyPart = .sync
+                            }
+                            .controlSize(.small)
+                        }
                     }
                 }
 
@@ -89,14 +82,6 @@ struct HistorySettingsView: View {
                 }
             }
             .formStyle(.grouped)
-            }
-        }
-        // Leaving the Sync subpage restores History without clobbering Recovery.
-        .onDisappear {
-            if settingsNavigation.historyPart == .sync {
-                settingsNavigation.historyPart = .history
-            }
-        }
         .confirmationDialog(
             String(localized: "Sync History & Inbox?"),
             isPresented: $confirmingHistorySync,

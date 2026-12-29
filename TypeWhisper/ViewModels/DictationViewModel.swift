@@ -3023,11 +3023,9 @@ final class DictationViewModel: ObservableObject {
         correctionLearningAvailability == .available
     }
 
-    /// Learning from corrections needs a Commercial license and the setting turned on. The same
-    /// gate applies to edits after insertion and to Correct Last Dictation.
+    /// Controlled directly by the local Correction Learning toggle.
     private var correctionLearningAvailability: CorrectionLearningAvailability {
-        guard licenseService?.hasCommercialLicense ?? false else { return .requiresLicense }
-        return UserDefaults.standard.bool(forKey: UserDefaultsKeys.targetAppCorrectionLearningEnabled)
+        UserDefaults.standard.bool(forKey: UserDefaultsKeys.targetAppCorrectionLearningEnabled)
             ? .available
             : .turnedOff
     }

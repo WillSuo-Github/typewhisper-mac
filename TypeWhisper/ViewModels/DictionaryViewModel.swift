@@ -362,7 +362,7 @@ class DictionaryViewModel: ObservableObject {
             return Float(value)
         }
     }
-    var hasCommercialLicense: Bool { licenseService?.hasCommercialLicense ?? false }
+    var hasCommercialLicense: Bool { true }
     var visibleBuiltInPacks: [TermPack] {
         TermPack.allPacks.filter { !$0.requiresCommercialLicense || hasCommercialLicense }
     }

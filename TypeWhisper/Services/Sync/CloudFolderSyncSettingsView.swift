@@ -1046,15 +1046,7 @@ final class CloudFolderSyncController: ObservableObject {
     @Published var statusMessage: String?
 
     var canUseSync: Bool {
-        #if APPSTORE
-        // An App Store purchase also unlocks sync; the account connects the devices.
-        AppConstants.isPremiumSyncSmokeTest
-            || (premiumAccountService.isSignedIn
-                && (AppStorePremiumService.shared?.hasPremiumAccess == true || PremiumAccountService.debugGrantsPremium))
-        #else
-        AppConstants.isPremiumSyncSmokeTest
-            || (premiumAccountService.isSignedIn && premiumAccountService.hasPremiumEntitlement)
-        #endif
+        true
     }
 
     var availableModes: [PremiumSyncMode] {

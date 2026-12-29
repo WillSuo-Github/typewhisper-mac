@@ -317,14 +317,7 @@ struct PremiumCorrectionLearningSettingsView: View {
     }
 
     var body: some View {
-        if license.hasCommercialLicense {
-            enabledContent
-        } else {
-            PremiumLockedDetailView(
-                message: lockedMessage,
-                onManageAccess: onManageAccess
-            )
-        }
+        enabledContent
     }
 
     private var enabledContent: some View {
@@ -464,9 +457,8 @@ struct PremiumCorrectionLearningSettingsView: View {
 
     private var learningBinding: Binding<Bool> {
         Binding(
-            get: { license.hasCommercialLicense && learningEnabled },
+            get: { learningEnabled },
             set: { newValue in
-                guard license.hasCommercialLicense else { return }
                 learningEnabled = newValue
             }
         )

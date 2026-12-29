@@ -41,10 +41,7 @@ struct SpeakersView: View {
     private static let shownRecordings = 30
 
     private var hasAccess: Bool {
-        SpeakerWorkspacePremiumAccess.isGranted(
-            hasCommercialLicense: license.hasCommercialLicense,
-            hasPremiumEntitlement: premiumAccount.hasPremiumEntitlement
-        )
+        true
     }
 
     var body: some View {

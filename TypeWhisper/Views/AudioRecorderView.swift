@@ -30,25 +30,17 @@ struct AudioRecorderView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
+        Group {
             if settingsNavigation.recorderPart == .meetings {
-                SettingsPremiumPart(
-                    backTitle: String(localized: "settings.tab.recorder"),
-                    onBack: { settingsNavigation.recorderPart = .recorder }
-                ) {
-                    PremiumCalendarMeetingSettingsWindow(
-                        licenseService: .shared,
-                        premiumAccount: ServiceContainer.shared.premiumAccountService,
-                        controllerFactory: { ServiceContainer.shared.calendarMeetingAutomationController },
-                        onManageAccess: { PremiumSettingsWindowManager.shared.present(.access) }
+                ScrollView {
+                    CalendarMeetingSettingsSection(
+                        controller: ServiceContainer.shared.calendarMeetingAutomationController
                     )
+                    .padding(SettingsLayoutMetrics.pagePadding)
+                    .frame(maxWidth: SettingsLayoutMetrics.maxWideWidth, alignment: .topLeading)
                 }
             } else {
-            PremiumActiveFeatureOverview.link(to: .calendarMeeting)
-                .padding(.horizontal, SettingsLayoutMetrics.pagePadding)
-                .padding(.top, 14)
-
-            Form {
+                Form {
             // Recording Controls
             Section {
                 VStack(spacing: SettingsLayoutMetrics.sectionSpacing) {
@@ -377,8 +369,17 @@ struct AudioRecorderView: View {
             }
         }
         .frame(minWidth: 500, minHeight: 400)
-        // Coming back to the page later starts on the page itself.
-        .onDisappear { settingsNavigation.recorderPart = .recorder }
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                StudioToolbarSegmentedControl(
+                    selection: $settingsNavigation.recorderPart,
+                    options: [
+                        StudioSegmentOption(value: .recorder, title: String(localized: "settings.tab.recorder")),
+                        StudioSegmentOption(value: .meetings, title: localizedAppText("Meetings", de: "Meetings", zh: "会议自动录音"))
+                    ]
+                )
+            }
+        }
         .onAppear {
             viewModel.loadRecordingsIfNeeded()
         }

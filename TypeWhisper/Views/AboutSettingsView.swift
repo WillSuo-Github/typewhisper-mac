@@ -1,7 +1,6 @@
 import SwiftUI
 
 struct AboutSettingsView: View {
-    @ObservedObject private var license = LicenseService.shared
     @ObservedObject private var updateCoordinator = ServiceContainer.shared.managedUpdateCoordinator
     @State private var isLogoHovering = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -21,10 +20,6 @@ struct AboutSettingsView: View {
                         Text("TypeWhisper")
                             .font(.title2.weight(.semibold))
                             .accessibilityAddTraits(.isHeader)
-
-                        if license.isSupporter, let tier = license.supporterTier {
-                            SupporterBadgeView(tier: tier)
-                        }
 
                         let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
                         let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"

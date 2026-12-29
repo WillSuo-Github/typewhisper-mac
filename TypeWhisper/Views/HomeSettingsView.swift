@@ -4,14 +4,11 @@ import SwiftUI
 struct HomeSettingsView: View {
     @ObservedObject private var viewModel = HomeViewModel.shared
     @ObservedObject private var dictation = DictationViewModel.shared
-    @ObservedObject private var license = LicenseService.shared
     @ObservedObject private var statistics = StatisticsViewModel.shared
     @ObservedObject private var modelManager = ServiceContainer.shared.modelManagerService
     @ObservedObject private var pluginManager = PluginManager.shared
     @ObservedObject private var audioDevice = ServiceContainer.shared.audioDeviceService
-    @ObservedObject private var managedPolicyService = ServiceContainer.shared.managedPolicyService
     @ObservedObject private var settingsNavigation = SettingsNavigationCoordinator.shared
-    @AppStorage(UserDefaultsKeys.workUsagePromptDismissed) private var workUsagePromptDismissed = false
     @AppStorage(UserDefaultsKeys.capsuleWaveformStyle) private var waveformStyle: CapsuleWaveformStyle = .siri27
     @State private var copiedRecordID: UUID?
     @State private var hoveredRecordID: UUID?
@@ -44,11 +41,6 @@ struct HomeSettingsView: View {
 
                 // Recent transcriptions
                 recentTranscriptionsSection
-
-                if license.shouldShowWorkUsagePrompt && !workUsagePromptDismissed
-                    && !ManagedPromptPolicy.suppressesOptionalPrompts(managedPolicyService.current) {
-                    workUsageCard
-                }
 
                 #if DEBUG
                 if !AppConstants.isScreenshotAutomation {
@@ -338,53 +330,6 @@ struct HomeSettingsView: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text("\(title), \(accessibilityValue ?? statisticsSpokenValue(value))"))
         .accessibilityAddTraits(.isButton)
-    }
-
-    private var workUsageCard: some View {
-        SettingsCard(accent: .accentColor) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .top) {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text(localizedAppText("Need commercial license terms?", de: "Brauchst du kommerzielle Lizenzbedingungen?"))
-                            .font(.headline)
-                            .accessibilityAddTraits(.isHeader)
-                        Text(localizedAppText(
-                            "Pricing, lifetime options, procurement, and support are clearer on the website.",
-                            de: "Preise, Lifetime-Optionen, Beschaffung und Support sind auf der Website klarer erklärt."
-                        ))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    }
-
-                    Spacer()
-
-                    Button {
-                        workUsagePromptDismissed = true
-                    } label: {
-                        Image(systemName: "xmark")
-                            .foregroundStyle(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(String(localized: "Close"))
-                }
-
-                HStack(spacing: 10) {
-                    Button {
-                        NSWorkspace.shared.open(AppConstants.Website.pricingURL)
-                    } label: {
-                        Label(localizedAppText("See licensing on the website", de: "Lizenzierung auf der Website ansehen"), systemImage: "globe")
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.small)
-
-                    Button(localizedAppText("Not now", de: "Später")) {
-                        workUsagePromptDismissed = true
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                }
-            }
-        }
     }
 
     // MARK: - Recent Transcriptions

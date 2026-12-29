@@ -323,8 +323,8 @@ struct SettingsView: View {
                     iconTone: .charcoal,
                     badge: nil,
                     searchKeywords: [
-                        "About", "Version", "Setup Wizard", "License", "Premium", "Supporter", "GPL",
-                        "关于", "版本", "向导", "许可", "会员"
+                        "About", "Version", "Setup Wizard", "GPL",
+                        "关于", "版本", "向导"
                     ]
                 )
             ]
@@ -532,7 +532,7 @@ struct SettingsView: View {
         case .advanced:
             AdvancedSettingsView()
         case .about:
-            AboutHubView()
+            AboutSettingsView()
         case .plugin(let pluginId, let itemId):
             if let view = pluginManager.settingsSidebarView(pluginId: pluginId, itemId: itemId) {
                 view
@@ -580,30 +580,31 @@ private struct OverviewHubView: View {
 private struct HistoryHubView: View {
     @ObservedObject private var settingsNavigation = SettingsNavigationCoordinator.shared
 
-    private var selectedSegment: Binding<Bool> {
-        Binding(
-            get: { settingsNavigation.historyPart == .recovery },
-            set: { isRecovery in
-                settingsNavigation.historyPart = isRecovery ? .recovery : .history
-            }
-        )
-    }
-
     var body: some View {
         Group {
-            if settingsNavigation.historyPart == .recovery {
-                DictationRecoveryView()
-            } else {
+            switch settingsNavigation.historyPart {
+            case .history:
                 HistorySettingsView()
+            case .sync:
+                ScrollView {
+                    CloudFolderSyncSettingsView(
+                        controller: ServiceContainer.shared.cloudFolderSyncController
+                    )
+                    .padding(SettingsLayoutMetrics.pagePadding)
+                    .frame(maxWidth: SettingsLayoutMetrics.maxWideWidth, alignment: .topLeading)
+                }
+            case .recovery:
+                DictationRecoveryView()
             }
         }
         .toolbar {
             ToolbarItem(placement: .principal) {
                 StudioToolbarSegmentedControl(
-                    selection: selectedSegment,
+                    selection: $settingsNavigation.historyPart,
                     options: [
-                        StudioSegmentOption(value: false, title: String(localized: "History & Sync")),
-                        StudioSegmentOption(value: true, title: localizedAppText("Recovery", de: "Wiederherstellung", zh: "录音恢复"))
+                        StudioSegmentOption(value: .history, title: String(localized: "History")),
+                        StudioSegmentOption(value: .sync, title: localizedAppText("Folder Sync", de: "Ordner-Sync", zh: "文件夹同步")),
+                        StudioSegmentOption(value: .recovery, title: localizedAppText("Recovery", de: "Wiederherstellung", zh: "录音恢复"))
                     ]
                 )
             }
@@ -621,6 +622,16 @@ private struct VocabularyHubView: View {
                 DictionarySettingsView()
             case .snippets:
                 SnippetsSettingsView()
+            case .learning:
+                ScrollView {
+                    PremiumCorrectionLearningSettingsView(
+                        licenseService: .shared,
+                        correctionLearningService: ServiceContainer.shared.targetAppCorrectionLearningService,
+                        onManageAccess: {}
+                    )
+                    .padding(SettingsLayoutMetrics.pagePadding)
+                    .frame(maxWidth: SettingsLayoutMetrics.maxWideWidth, alignment: .topLeading)
+                }
             }
         }
         .toolbar {
@@ -629,7 +640,8 @@ private struct VocabularyHubView: View {
                     selection: $settingsNavigation.vocabularyPart,
                     options: [
                         StudioSegmentOption(value: .dictionary, title: String(localized: "Dictionary")),
-                        StudioSegmentOption(value: .snippets, title: String(localized: "Snippets"))
+                        StudioSegmentOption(value: .snippets, title: String(localized: "Snippets")),
+                        StudioSegmentOption(value: .learning, title: localizedAppText("Learning", de: "Lernen", zh: "纠错学习"))
                     ]
                 )
             }
@@ -660,50 +672,6 @@ private struct FilesHubView: View {
                 )
             }
         }
-    }
-}
-
-private struct AboutHubView: View {
-    @ObservedObject private var settingsNavigation = SettingsNavigationCoordinator.shared
-
-    var body: some View {
-        Group {
-            switch settingsNavigation.aboutPart {
-            case .about:
-                AboutSettingsView()
-            case .license:
-                #if APPSTORE
-                PremiumSettingsView()
-                #else
-                LicenseSettingsView()
-                #endif
-            case .premium:
-                PremiumSettingsView()
-            }
-        }
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                StudioToolbarSegmentedControl(
-                    selection: $settingsNavigation.aboutPart,
-                    options: aboutSegmentOptions
-                )
-            }
-        }
-    }
-
-    private var aboutSegmentOptions: [StudioSegmentOption<AboutSettingsPart>] {
-        #if APPSTORE
-        return [
-            StudioSegmentOption(value: .about, title: String(localized: "About")),
-            StudioSegmentOption(value: .premium, title: localizedAppText("Premium", de: "Premium", zh: "会员"))
-        ]
-        #else
-        return [
-            StudioSegmentOption(value: .about, title: String(localized: "About")),
-            StudioSegmentOption(value: .license, title: String(localized: "License")),
-            StudioSegmentOption(value: .premium, title: localizedAppText("Premium", de: "Premium", zh: "会员"))
-        ]
-        #endif
     }
 }
 

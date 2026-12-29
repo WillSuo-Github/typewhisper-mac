@@ -39,7 +39,7 @@ enum DictionarySettingsPart: Hashable, CaseIterable, Sendable {
 }
 
 enum VocabularySettingsPart: Hashable, CaseIterable, Sendable {
-    case dictionary, snippets
+    case dictionary, snippets, learning
 }
 
 enum FilesSettingsPart: Hashable, CaseIterable, Sendable {
@@ -76,8 +76,8 @@ final class SettingsNavigationCoordinator: ObservableObject {
             recorderPart = .meetings
             navigate(to: .recorder)
         case .correctionLearning:
-            vocabularyPart = .dictionary
-            dictionaryPart = .learning
+            vocabularyPart = .learning
+            dictionaryPart = .dictionary
             navigate(to: .dictionary)
         case .cloudSync:
             historyPart = .sync

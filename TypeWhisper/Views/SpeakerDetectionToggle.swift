@@ -12,10 +12,7 @@ struct SpeakerDetectionToggle: View {
     @ObservedObject private var premiumAccount = ServiceContainer.shared.premiumAccountService
 
     private var hasAccess: Bool {
-        SpeakerWorkspacePremiumAccess.isGranted(
-            hasCommercialLicense: license.hasCommercialLicense,
-            hasPremiumEntitlement: premiumAccount.hasPremiumEntitlement
-        )
+        true
     }
 
     var body: some View {

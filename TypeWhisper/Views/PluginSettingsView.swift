@@ -1785,11 +1785,8 @@ struct PluginSettingsView: View {
     // MARK: - Available Tab
 
     private var availablePlugins: [RegistryPlugin] {
-        // Without Premium, Premium-only plugins are offered only where purchase prompts may show.
-        let offersPremiumOnly = registryService.canDownloadPremiumPlugins
-            || !ManagedPromptPolicy.suppressesOptionalPrompts(managedPolicyService.current)
-        return registryService.registry.filter { registryPlugin in
-            if registryPlugin.isPremiumOnly, !offersPremiumOnly { return false }
+        registryService.registry.filter { registryPlugin in
+            if registryPlugin.isPremiumOnly { return false }
             let info = registryService.installInfo(for: registryPlugin.id)
             if case .notInstalled = info { return true }
             return false
@@ -1843,13 +1840,9 @@ struct PluginSettingsView: View {
             }
     }
 
-    /// The module engines that only lack Premium, before the filters and the search.
+    /// Proprietary paid module offers are excluded in this pure open-source build.
     private var moduleEngineOffers: [ModuleEngineOffer] {
-        ModuleEngineOffers.offers(
-            in: pluginManager.loadedPlugins,
-            policyRefusals: pluginManager.policyRefusals,
-            suppressesOptionalPrompts: ManagedPromptPolicy.suppressesOptionalPrompts(managedPolicyService.current)
-        )
+        []
     }
 
     /// The module engines that only lack Premium and pass the filters and the search.
