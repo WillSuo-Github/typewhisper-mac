@@ -143,33 +143,37 @@ private struct MyWorkflowsPage: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            header
+        ScrollView {
+            VStack(alignment: .leading, spacing: SettingsLayoutMetrics.sectionSpacing) {
+                fallbackPriorityCard
 
-            Divider()
+                if workflowService.workflows.isEmpty {
+                    emptyState
+                } else {
+                    searchField
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: SettingsLayoutMetrics.sectionSpacing) {
-                    fallbackPriorityCard
+                    if isFilteringWorkflows {
+                        reorderDisabledNotice
+                    }
 
-                    if workflowService.workflows.isEmpty {
-                        emptyState
+                    if filteredWorkflows.isEmpty {
+                        filteredEmptyState
                     } else {
-                        searchField
-
-                        if isFilteringWorkflows {
-                            reorderDisabledNotice
-                        }
-
-                        if filteredWorkflows.isEmpty {
-                            filteredEmptyState
-                        } else {
-                            workflowsList
-                        }
+                        workflowsList
                     }
                 }
-                .padding(SettingsLayoutMetrics.pagePadding)
-                .frame(maxWidth: .infinity, alignment: .topLeading)
+            }
+            .padding(SettingsLayoutMetrics.pagePadding)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+        }
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button {
+                    navigation.createWorkflow()
+                } label: {
+                    Label(localizedAppText("New Workflow", de: "Neuer Workflow", zh: "新建工作流"), systemImage: "plus")
+                }
+                .help(localizedAppText("New Workflow", de: "Neuer Workflow", zh: "新建工作流"))
             }
         }
         .confirmationDialog(

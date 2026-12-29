@@ -163,14 +163,11 @@ struct HotkeyRecorderView: View {
     }
 
     private var recordedShortcutControl: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 6) {
             Button {
                 startRecording()
             } label: {
-                Text(label)
-                    .padding(.horizontal, 6)
-                    .padding(.vertical, 2)
-                    .background(.quaternary, in: RoundedRectangle(cornerRadius: 4))
+                StudioKeycap(label: label, compact: true)
             }
             .buttonStyle(.plain)
             .accessibilityLabel(String(localized: "Current shortcut: \(label). Click to change."))

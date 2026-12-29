@@ -2,144 +2,82 @@ import SwiftUI
 
 struct AboutSettingsView: View {
     @ObservedObject private var license = LicenseService.shared
-    @AppStorage(UserDefaultsKeys.updateChannel) private var selectedUpdateChannelRawValue = AppConstants.defaultReleaseChannel.rawValue
     @ObservedObject private var updateCoordinator = ServiceContainer.shared.managedUpdateCoordinator
     @State private var isLogoHovering = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// The channel updates use: the organization's channel, then the user's choice, then the recommendation.
-    private var selectedUpdateChannel: AppConstants.ReleaseChannel {
-        _ = selectedUpdateChannelRawValue
-        return updateCoordinator.effectiveChannel.value
-    }
-
-    private var updateChannelBinding: Binding<AppConstants.ReleaseChannel> {
-        Binding(
-            get: { selectedUpdateChannel },
-            set: { newChannel in
-                guard selectedUpdateChannel != newChannel, !updateCoordinator.policy.isChannelLocked else { return }
-                selectedUpdateChannelRawValue = newChannel.rawValue
-                UpdateChecker.shared?.resetUpdateCycleAfterSettingsChange()
-            }
-        )
-    }
-
     var body: some View {
-        VStack(spacing: 0) {
-            SettingsPageHeader(String(localized: "About"))
-            Divider()
-
-            Form {
-                Section {
-                VStack(spacing: 12) {
+        Form {
+            Section {
+                VStack(spacing: 14) {
                     WaveformLogoView(isActive: isLogoHovering && !reduceMotion)
-                        .frame(width: 96, height: 96)
-                        .scaleEffect(isLogoHovering && !reduceMotion ? 1.05 : 1.0)
-                        .animation(.spring(response: 0.35, dampingFraction: 0.6), value: isLogoHovering)
+                        .frame(width: 108, height: 44)
+                        .scaleEffect(isLogoHovering && !reduceMotion ? 1.04 : 1.0)
+                        .animation(.spring(response: 0.35, dampingFraction: 0.65), value: isLogoHovering)
                         .onHover { isLogoHovering = $0 }
-                        // Decorative: the app name follows right below.
                         .accessibilityHidden(true)
 
-                    Text("TypeWhisper")
-                        .font(.title)
-                        .fontWeight(.semibold)
-                        .accessibilityAddTraits(.isHeader)
+                    VStack(spacing: 6) {
+                        Text("TypeWhisper")
+                            .font(.title2.weight(.semibold))
+                            .accessibilityAddTraits(.isHeader)
 
-                    if license.isSupporter, let tier = license.supporterTier {
-                        SupporterBadgeView(tier: tier)
-                    }
-
-                    let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
-                    let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
-                    let channelSuffix = AppConstants.releaseChannel.versionDisplayName.map { " - \($0)" } ?? ""
-                    Text("Version \(version) (\(build))\(channelSuffix)")
-                        .foregroundStyle(.secondary)
-
-                    if let previewRelease = AppConstants.previewRelease {
-                        Link(destination: previewRelease.url) {
-                            Text("Release \(previewRelease.tag)")
+                        if license.isSupporter, let tier = license.supporterTier {
+                            SupporterBadgeView(tier: tier)
                         }
-                        .font(.caption)
-                    }
 
-                    if let coordinator = WhatsNewCoordinator.shared {
-                        WhatsNewButton(coordinator: coordinator)
+                        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+                        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+                        let channelSuffix = AppConstants.releaseChannel.versionDisplayName.map { " · \($0)" } ?? ""
+                        StudioStatusPill(
+                            text: "v\(version) (\(build))\(channelSuffix)",
+                            style: .neutral,
+                            showsIndicator: false
+                        )
+
+                        if let previewRelease = AppConstants.previewRelease {
+                            Link(destination: previewRelease.url) {
+                                Text("Release \(previewRelease.tag)")
+                            }
+                            .font(.caption)
+                        }
                     }
 
                     Text(String(localized: "Fast, private speech-to-text for your Mac. Transcribe with local or cloud engines, process text with AI prompts, and insert directly into any app."))
+                        .font(.callout)
                         .multilineTextAlignment(.center)
                         .foregroundStyle(.secondary)
-                        .frame(maxWidth: 400)
+                        .frame(maxWidth: 440)
+
+                    HStack(spacing: 10) {
+                        if let coordinator = WhatsNewCoordinator.shared {
+                            WhatsNewButton(coordinator: coordinator)
+                        }
+
+                        #if !APPSTORE
+                        Button(String(localized: "Check for Updates...")) {
+                            UpdateChecker.shared?.checkForUpdates()
+                        }
+                        .disabled(updateCoordinator.checkRefusal != nil || UpdateChecker.shared?.canCheckForUpdates() != true)
+                        #endif
+
+                        Button {
+                            openSetupWizard()
+                        } label: {
+                            Label(
+                                localizedAppText("Setup Wizard", de: "Einrichtungsassistent", zh: "设置向导"),
+                                systemImage: "sparkles"
+                            )
+                        }
+                    }
+                    .controlSize(.regular)
+                    .padding(.top, 2)
                 }
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 12)
+                .padding(.vertical, 16)
             }
 
-                #if !APPSTORE
-                Section {
-                let updatePolicy = updateCoordinator.policy
-                let checkRefusal = updateCoordinator.checkRefusal
-                Picker(String(localized: "Update Channel"), selection: updateChannelBinding) {
-                    ForEach(updatePolicy.selectableChannels(current: selectedUpdateChannel), id: \.self) { channel in
-                        Text(channel.selectionDisplayName)
-                            .tag(channel)
-                    }
-                }
-                .pickerStyle(.menu)
-                .disabled(updatePolicy.isChannelLocked)
-                .managedLockAccessibilityHint(isLocked: updatePolicy.isChannelLocked, reason: nil)
-
-                Text(selectedUpdateChannel.updateDescription)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                if updatePolicy.isChannelLocked {
-                    ManagedByOrganizationLabel()
-                } else if updatePolicy.allowedChannels != nil {
-                    ManagedByOrganizationLabel(text: String(localized: "Your organization limits the available update channels."))
-                }
-
-                if let checkRefusal {
-                    ManagedByOrganizationLabel(text: checkRefusal)
-                } else if let version = updateCoordinator.announcedVersion {
-                    ManagedByOrganizationLabel(text: String(localized: "TypeWhisper \(version) is available."))
-                }
-
-                HStack {
-                    Spacer()
-                    Button(String(localized: "Check for Updates...")) {
-                        UpdateChecker.shared?.checkForUpdates()
-                    }
-                    .disabled(checkRefusal != nil || UpdateChecker.shared?.canCheckForUpdates() != true)
-                    .managedLockAccessibilityHint(isLocked: checkRefusal != nil, reason: checkRefusal)
-                    Spacer()
-                }
-            }
-                #endif
-
-                Section {
-                HStack {
-                    Spacer()
-                    Button {
-                        openSetupWizard()
-                    } label: {
-                        Label(
-                            localizedAppText("Open Setup Wizard", de: "Einrichtungsassistent öffnen"),
-                            systemImage: "sparkles"
-                        )
-                    }
-                    Spacer()
-                }
-
-                Text(localizedAppText(
-                    "Run the first-time setup flow again without changing your saved settings.",
-                    de: "Starte den Einrichtungsassistenten erneut, ohne deine gespeicherten Einstellungen zu ändern."
-                ))
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            }
-
-                Section {
+            Section {
                 VStack(spacing: 4) {
                     Text(String(localized: "\u{00A9} 2024-2026 TypeWhisper Contributors"))
                         .font(.caption)
@@ -150,12 +88,10 @@ struct AboutSettingsView: View {
                         .foregroundStyle(.tertiary)
                 }
                 .frame(maxWidth: .infinity)
-                }
+                .padding(.vertical, 4)
             }
-            .formStyle(.grouped)
-            .padding(.horizontal, SettingsLayoutMetrics.pagePadding)
-            .padding(.bottom, SettingsLayoutMetrics.pagePadding)
         }
+        .formStyle(.grouped)
         .frame(minWidth: 500, minHeight: 300)
     }
 
@@ -184,7 +120,11 @@ struct WaveformLogoView: View {
     var body: some View {
         SiriWaveView(source: .preview(animated: isActive))
             .aspectRatio(2.5, contentMode: .fit)
-            .padding(.horizontal, 3)
-            .background(.black.opacity(0.8), in: Capsule())
+            .padding(.horizontal, 6)
+            .background(.black.opacity(0.88), in: Capsule())
+            .overlay(
+                Capsule()
+                    .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.5)
+            )
     }
 }

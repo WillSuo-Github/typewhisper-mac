@@ -12,9 +12,6 @@ struct HistorySettingsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SettingsPageHeader(String(localized: "History & Sync"))
-            Divider()
-
             if settingsNavigation.historyPart == .sync {
                 SettingsPremiumPart(
                     backTitle: String(localized: "History & Sync"),
@@ -30,7 +27,7 @@ struct HistorySettingsView: View {
             } else {
             PremiumActiveFeatureOverview.link(to: .cloudSync)
                 .padding(.horizontal, SettingsLayoutMetrics.pagePadding)
-                .padding(.top, SettingsLayoutMetrics.pagePadding)
+                .padding(.top, 14)
 
             Form {
                 Section(String(localized: "History Workspace")) {
@@ -94,8 +91,12 @@ struct HistorySettingsView: View {
             .formStyle(.grouped)
             }
         }
-        // Coming back to the page later starts on the page itself.
-        .onDisappear { settingsNavigation.historyPart = .history }
+        // Leaving the Sync subpage restores History without clobbering Recovery.
+        .onDisappear {
+            if settingsNavigation.historyPart == .sync {
+                settingsNavigation.historyPart = .history
+            }
+        }
         .confirmationDialog(
             String(localized: "Sync History & Inbox?"),
             isPresented: $confirmingHistorySync,

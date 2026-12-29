@@ -9,15 +9,8 @@ struct DictationRecoveryView: View {
     @State private var showDiscardAllConfirmation = false
 
     var body: some View {
-        VStack(spacing: 0) {
-            SettingsPageHeader(localizedAppText("Recovery", de: "Wiederherstellung"))
-            Divider()
-
-            recoveryForm
-                .padding(.horizontal, SettingsLayoutMetrics.pagePadding)
-                .padding(.bottom, SettingsLayoutMetrics.pagePadding)
-        }
-        .frame(minWidth: 500, minHeight: 400)
+        recoveryForm
+            .frame(minWidth: 500, minHeight: 400)
         .onAppear {
             viewModel.refreshRecoveries()
         }

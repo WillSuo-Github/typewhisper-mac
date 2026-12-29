@@ -64,17 +64,13 @@ struct AdvancedSettingsView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            SettingsPageHeader(String(localized: "Advanced"))
-            Divider()
-
-            Form {
-                if ManagedSettingsSection.isVisible(managedPolicyService.current) {
-                    ManagedSettingsSection(
-                        policyService: managedPolicyService,
-                        updateCoordinator: ServiceContainer.shared.managedUpdateCoordinator
-                    )
-                }
+        Form {
+            if ManagedSettingsSection.isVisible(managedPolicyService.current) {
+                ManagedSettingsSection(
+                    policyService: managedPolicyService,
+                    updateCoordinator: ServiceContainer.shared.managedUpdateCoordinator
+                )
+            }
 
                 // MARK: - Support Diagnostics
                 Section(localizedAppText("Support Diagnostics", de: "Support-Diagnose")) {
@@ -294,147 +290,6 @@ struct AdvancedSettingsView: View {
                     }
                 }
             }
-
-                // MARK: - Recording
-                Section(String(localized: "Recording")) {
-                Picker(selection: Binding(
-                    get: { modelManager.autoUnloadSeconds },
-                    set: { modelManager.autoUnloadSeconds = $0 }
-                )) {
-                    Text(String(localized: "Never")).tag(0)
-                    Divider()
-                    Text(String(localized: "Immediate")).tag(-1)
-                    Text(String(localized: "After 2 minutes")).tag(120)
-                    Text(String(localized: "After 5 minutes")).tag(300)
-                    Text(String(localized: "After 10 minutes")).tag(600)
-                    Text(String(localized: "After 30 minutes")).tag(1800)
-                    Text(String(localized: "After 1 hour")).tag(3600)
-                } label: {
-                    SettingsInfoLabel(
-                        title: String(localized: "Auto-unload model"),
-                        info: String(localized: "Automatically unloads local models from memory after inactivity. It reloads when needed. Does not affect cloud engines.")
-                    )
-                }
-
-                Toggle(isOn: $dictation.transcribeShortQuietClipsAggressively) {
-                    SettingsInfoLabel(
-                        title: String(localized: "Transcribe short / quiet clips more aggressively"),
-                        info: String(localized: "Still discards accidental ultra-short taps, but keeps more very short or quiet recordings instead of classifying them as no speech.")
-                    )
-                }
-
-                Picker(selection: $dictation.cancellationBehavior) {
-                    ForEach(CancellationBehavior.allCases, id: \.self) { behavior in
-                        Text(behavior.title).tag(behavior)
-                    }
-                } label: {
-#if APPSTORE
-                    // Without an event-suppressing tap, Esc reaches the active app as well.
-                    SettingsInfoLabel(
-                        title: String(localized: "Cancellation behavior"),
-                        info: localizedAppText(
-                            "Double: press Esc twice to cancel. Single: press Esc once. Both show a cancellation banner for 1.5 seconds. Instant: press Esc once without a banner. Disabled: Esc never cancels. Applies to recording and processing. Esc always reaches the active app as well. In other apps, it needs Input Monitoring.",
-                            de: "Doppelt: Esc zweimal drücken, um abzubrechen. Einfach: Esc einmal drücken. Beide zeigen 1,5 Sekunden lang einen Abbruch-Hinweis. Sofort: Esc einmal drücken, ohne Hinweis. Deaktiviert: Esc bricht nie ab. Gilt für Aufnahme und Verarbeitung. Esc erreicht immer auch die aktive App. In anderen Apps ist dafür Eingabeüberwachung nötig."
-                        )
-                    )
-#else
-                    SettingsInfoLabel(
-                        title: String(localized: "Cancellation behavior"),
-                        info: String(localized: "Double: press Esc twice to cancel. Single: press Esc once. Both show a cancellation banner for 1.5 seconds. Instant: press Esc once without a banner. Disabled: Esc never cancels and passes through to the app. Applies to recording and processing.")
-                    )
-#endif
-                }
-
-#if !APPSTORE
-                // Live updates write into other apps through the Accessibility API.
-                Toggle(isOn: $dictation.liveFieldTranscriptEnabled) {
-                    SettingsInfoLabel(
-                        title: String(localized: "Show live transcript in the active text field"),
-                        info: String(localized: "Works in standard macOS text fields, such as in Notes and TextEdit. Text fields on web pages, Microsoft Office, Electron apps and terminals ignore live updates and receive the transcript when you stop. When TypeWhisper can read the field focused at the start of the recording, that field stays the final insertion target, also in apps that require paste. Otherwise, the transcript goes to the field focused when you stop. If the start field can no longer be restored safely, the final transcript remains in Recent Transcriptions.")
-                    )
-                }
-#endif
-
-                LabeledContent {
-                    HStack(spacing: 8) {
-                        if workflowService.shortTranscriptionMinimumWords > 0 {
-                            Text(localizedAppText("under", de: "unter"))
-                                .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .fixedSize(horizontal: true, vertical: false)
-                        }
-
-                        TextField(
-                            "",
-                            value: $workflowService.shortTranscriptionMinimumWords,
-                            format: .number
-                        )
-                        .textFieldStyle(.roundedBorder)
-                        .frame(width: 44)
-                        .multilineTextAlignment(.trailing)
-                        .accessibilityLabel(localizedAppText("Minimum words", de: "Mindestanzahl Wörter"))
-
-                        Text(workflowService.shortTranscriptionMinimumWords == 0
-                             ? localizedAppText("Off", de: "Aus")
-                             : localizedAppText("words", de: "Wörtern"))
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                            .fixedSize(horizontal: true, vertical: false)
-                    }
-                    .fixedSize(horizontal: true, vertical: false)
-                } label: {
-                    SettingsInfoLabel(
-                        title: localizedAppText(
-                            "Skip AI post-processing",
-                            de: "KI-Nachbearbeitung überspringen"
-                        ),
-                        info: localizedAppText(
-                            "For short dictations, the matched workflow still controls output and actions, but the AI enhancement step is skipped. Values are limited to 0-50 words; 0 disables the skip.",
-                            de: "Bei kurzen Diktaten steuert der erkannte Workflow weiterhin Ausgabe und Aktionen, aber die KI-Nachbearbeitung wird übersprungen. Werte sind auf 0-50 Wörter begrenzt; 0 deaktiviert das Überspringen."
-                        )
-                    )
-                }
-
-                if speechFeedbackService.hasAvailableProviders {
-                    Toggle(isOn: $dictation.spokenFeedbackEnabled) {
-                        SettingsInfoLabel(
-                            title: String(localized: "Spoken feedback"),
-                            info: String(localized: "Reads back the final transcribed text after each dictation using the selected speech provider. Recording, error, and prompt announcements are only spoken through VoiceOver accessibility announcements.")
-                        )
-                    }
-
-                    if dictation.spokenFeedbackEnabled {
-                        let providerSelection = Binding(
-                            get: { speechFeedbackService.effectiveProviderId ?? speechFeedbackService.selectedProviderId },
-                            set: { speechFeedbackService.selectedProviderId = $0 }
-                        )
-
-                        Picker(String(localized: "Speech Provider"), selection: providerSelection) {
-                            ForEach(speechFeedbackService.availableProviders, id: \.id) { provider in
-                                Text(provider.displayName).tag(provider.id)
-                            }
-                        }
-
-                        if let summary = speechFeedbackService.currentSettingsSummary {
-                            Text(summary)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-
-                        if let activeProviderId = speechFeedbackService.effectiveProviderId,
-                           let plugin = pluginManager.loadedTTSPlugin(for: activeProviderId),
-                           plugin.instance.settingsView != nil {
-                            Button(String(localized: "Configure Voice & Speed…")) {
-                                SettingsNavigationCoordinator.shared.navigate(
-                                    to: .installedPlugin(pluginId: plugin.id)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-
-                SpokenPunctuationSettingsSection()
 
                 Section(String(localized: "Usage Statistics")) {
                     Button(role: .destructive) {
@@ -731,11 +586,8 @@ struct AdvancedSettingsView: View {
                     }
                 }
                 }
-            }
-            .formStyle(.grouped)
-            .padding(.horizontal, SettingsLayoutMetrics.pagePadding)
-            .padding(.bottom, SettingsLayoutMetrics.pagePadding)
         }
+        .formStyle(.grouped)
         .frame(minWidth: 500, minHeight: 300)
         .onAppear {
             raycastInstalled = NSWorkspace.shared.urlForApplication(

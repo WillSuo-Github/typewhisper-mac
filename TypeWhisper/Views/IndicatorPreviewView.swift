@@ -100,38 +100,137 @@ struct ScreenshotIndicatorShowcaseView: View {
 
 // MARK: - Option Tile
 
-/// Selectable tile shared by the style and theme pickers.
+/// Selectable studio stage tile shared by the style, waveform, and theme pickers.
 struct IndicatorOptionTile<Icon: View>: View {
     let label: String
+    var subtitle: String? = nil
     let isSelected: Bool
     let action: () -> Void
     @ViewBuilder let icon: () -> Icon
+    @State private var isHovered = false
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 6) {
-                icon()
-                    .frame(height: 36)
-                Text(label)
-                    .font(.caption)
-                    .foregroundStyle(isSelected ? .primary : .secondary)
+            VStack(spacing: 8) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: colorScheme == .dark
+                                    ? [Color(white: 0.14), Color(white: 0.08)]
+                                    : [Color(red: 0.16, green: 0.18, blue: 0.23), Color(red: 0.10, green: 0.11, blue: 0.15)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.08), lineWidth: 0.5)
+                        )
+
+                    icon()
+                }
+                .frame(height: 52)
+                .padding(.horizontal, 6)
+                .padding(.top, 6)
+
+                HStack(spacing: 5) {
+                    Text(label)
+                        .font(.caption.weight(isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected ? .primary : .secondary)
+
+                    if let subtitle {
+                        Text(subtitle)
+                            .font(.caption2)
+                            .foregroundStyle(.tertiary)
+                    }
+
+                    if isSelected {
+                        Image(systemName: "checkmark.circle.fill")
+                            .font(.caption2)
+                            .foregroundStyle(Color.accentColor)
+                    }
+                }
+                .padding(.bottom, 8)
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 8)
             .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(isSelected ? Color.accentColor.opacity(0.1) : Color.secondary.opacity(0.05))
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(
+                        isSelected
+                            ? Color.accentColor.opacity(colorScheme == .dark ? 0.13 : 0.08)
+                            : Color.primary.opacity(isHovered ? 0.055 : 0.03)
+                    )
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .stroke(isSelected ? Color.accentColor : Color.secondary.opacity(0.2), lineWidth: isSelected ? 2 : 1)
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(
+                        isSelected
+                            ? Color.accentColor.opacity(0.85)
+                            : Color.primary.opacity(isHovered ? 0.16 : 0.09),
+                        lineWidth: isSelected ? 1.5 : 0.75
+                    )
             )
         }
         .frame(maxWidth: .infinity)
         .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
         .accessibilityLabel(label)
         .accessibilityAddTraits(.isButton)
         .accessibilityValue(isSelected ? String(localized: "Selected") : "")
+    }
+}
+
+// MARK: - Capsule Waveform Visual Picker
+
+struct CapsuleWaveformStylePicker: View {
+    @Binding var selection: CapsuleWaveformStyle
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(localizedAppText("Waveform Style", de: "Wellenformstil", zh: "波形样式"))
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+
+            HStack(spacing: 10) {
+                IndicatorOptionTile(
+                    label: "Codex",
+                    subtitle: localizedAppText("6-bar minimal", de: "6 Balken", zh: "极简音柱"),
+                    isSelected: selection == .codex,
+                    action: { selection = .codex }
+                ) {
+                    HStack {
+                        CodexWaveView.thumbnail
+                    }
+                    .padding(.horizontal, 10)
+                    .frame(width: 68, height: 26)
+                    .background(.black, in: Capsule())
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5)
+                    )
+                }
+
+                IndicatorOptionTile(
+                    label: "Siri27",
+                    subtitle: localizedAppText("Metal spectrum", de: "Metal-Spektrum", zh: "流体光谱"),
+                    isSelected: selection == .siri27,
+                    action: { selection = .siri27 }
+                ) {
+                    SiriWaveView(source: .preview())
+                        .frame(width: 58, height: 22)
+                        .padding(.horizontal, 6)
+                        .frame(width: 68, height: 26)
+                        .background(.black.opacity(0.88), in: Capsule())
+                        .overlay(
+                            Capsule()
+                                .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5)
+                        )
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -142,12 +241,12 @@ struct IndicatorThemePicker: View {
     @Environment(\.colorScheme) private var systemColorScheme
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        VStack(alignment: .leading, spacing: 8) {
             Text(String(localized: "Theme"))
-                .font(.caption)
+                .font(.caption.weight(.medium))
                 .foregroundStyle(.secondary)
 
-            HStack(spacing: 8) {
+            HStack(spacing: 10) {
                 ForEach(IndicatorTheme.allCases, id: \.self) { theme in
                     IndicatorOptionTile(
                         label: theme.title,
@@ -165,20 +264,18 @@ struct IndicatorThemePicker: View {
     private func themeSwatch(_ theme: IndicatorTheme) -> some View {
         HStack(spacing: 4) {
             RoundedRectangle(cornerRadius: 1.5)
-                .fill(Color.primary.opacity(0.45))
+                .fill(Color.primary.opacity(0.5))
                 .frame(width: 5, height: 5)
             Text("1:23")
-                .font(.system(size: 7, weight: .medium).monospacedDigit())
-                .foregroundStyle(Color.primary.opacity(0.65))
+                .font(.system(size: 8, weight: .medium).monospacedDigit())
+                .foregroundStyle(Color.primary.opacity(0.75))
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
         }
-        .padding(.horizontal, 8)
-        .frame(width: 56, height: 20)
+        .padding(.horizontal, 10)
+        .frame(width: 62, height: 22)
         .indicatorSurface(theme: theme, shape: Capsule())
         .environment(\.colorScheme, theme.preferredColorScheme ?? systemColorScheme)
-        .padding(6)
-        .background(Color(white: 0.15), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
     }
 }
 
@@ -187,70 +284,76 @@ struct IndicatorThemePicker: View {
 struct IndicatorStylePicker: View {
     @AppStorage(UserDefaultsKeys.capsuleWaveformStyle) private var waveformStyle: CapsuleWaveformStyle = .siri27
     @ObservedObject private var dictation = DictationViewModel.shared
-    private let notchTileWidth: CGFloat = 84
-    private let compactTileWidth: CGFloat = 70
+    private let notchTileWidth: CGFloat = 92
+    private let compactTileWidth: CGFloat = 76
 
     var body: some View {
-        HStack(spacing: 8) {
-            styleTile(.notch, label: String(localized: "Notch")) {
-                HStack(spacing: 0) {
-                    HStack(spacing: 3) {
-                        tileStatusIndicator(size: 7, cornerRadius: 2)
+        VStack(alignment: .leading, spacing: 8) {
+            Text(localizedAppText("Style", de: "Stil", zh: "指示器形态"))
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+
+            HStack(spacing: 10) {
+                styleTile(.notch, label: String(localized: "Notch")) {
+                    HStack(spacing: 0) {
+                        HStack(spacing: 3) {
+                            tileStatusIndicator(size: 7, cornerRadius: 2)
+                            tileContentLabel(dictation.notchIndicatorLeftContent, size: 7)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.leading, 6)
+
+                        Color.clear.frame(width: 24)
+
+                        tileContentLabel(dictation.notchIndicatorRightContent, size: 7)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                            .padding(.trailing, 6)
+                    }
+                    .frame(width: notchTileWidth, height: 22)
+                    .background(.black)
+                    .clipShape(NotchShape(bottomCornerRadius: 6))
+                }
+
+                styleTile(.overlay, label: String(localized: "Overlay")) {
+                    HStack(spacing: 4) {
+                        tileStatusIndicator(size: 5, cornerRadius: 1.5)
                         tileContentLabel(dictation.notchIndicatorLeftContent, size: 7)
+                        Spacer(minLength: 4)
+                        tileContentLabel(dictation.notchIndicatorRightContent, size: 7)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.leading, 6)
-
-                    Color.clear.frame(width: 24)
-
-                    tileContentLabel(dictation.notchIndicatorRightContent, size: 7)
-                        .frame(maxWidth: .infinity, alignment: .trailing)
-                        .padding(.trailing, 6)
+                    .padding(.horizontal, 7)
+                    .frame(width: compactTileWidth, height: 22)
+                    .background(.black.opacity(0.88), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 11, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5)
+                    )
                 }
-                .frame(width: notchTileWidth, height: 20)
-                .background(.black)
-                .clipShape(NotchShape(bottomCornerRadius: 6))
-            }
 
-            styleTile(.overlay, label: String(localized: "Overlay")) {
-                HStack(spacing: 4) {
-                    tileStatusIndicator(size: 5, cornerRadius: 1.5)
-                    tileContentLabel(dictation.notchIndicatorLeftContent, size: 7)
-                    Spacer(minLength: 4)
-                    tileContentLabel(dictation.notchIndicatorRightContent, size: 7)
-                }
-                .padding(.horizontal, 6)
-                .frame(width: compactTileWidth, height: 20)
-                .background(.black.opacity(0.85), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .stroke(Color.white.opacity(0.15), lineWidth: 0.5)
-                )
-            }
-
-            styleTile(.minimal, label: String(localized: "Indicator")) {
-                HStack(spacing: 4) {
-                    if dictation.notchIndicatorRightContent == .waveform {
-                        if waveformStyle == .codex {
-                            CodexWaveView.thumbnail
+                styleTile(.minimal, label: localizedAppText("Capsule", de: "Kapsel", zh: "极简胶囊")) {
+                    HStack(spacing: 4) {
+                        if dictation.notchIndicatorRightContent == .waveform {
+                            if waveformStyle == .codex {
+                                CodexWaveView.thumbnail
+                            } else {
+                                SiriWaveView(source: .preview())
+                                    .frame(width: 46, height: 18)
+                            }
                         } else {
-                            SiriWaveView(source: .preview())
-                                .frame(width: 42, height: 16)
-                        }
-                    } else {
-                        tileStatusIndicator(size: 7, cornerRadius: 2)
-                        if dictation.notchIndicatorRightContent != .none {
-                            tileContentLabel(dictation.notchIndicatorRightContent, size: 7)
+                            tileStatusIndicator(size: 7, cornerRadius: 2)
+                            if dictation.notchIndicatorRightContent != .none {
+                                tileContentLabel(dictation.notchIndicatorRightContent, size: 7)
+                            }
                         }
                     }
+                    .padding(.horizontal, 8)
+                    .frame(width: 60, height: 24)
+                    .background(.black.opacity(0.9), in: Capsule())
+                    .overlay(
+                        Capsule()
+                            .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5)
+                    )
                 }
-                .padding(.horizontal, 7)
-                .frame(width: 52, height: 20)
-                .background(.black.opacity(0.85), in: Capsule())
-                .overlay(
-                    Capsule()
-                        .stroke(Color.white.opacity(0.15), lineWidth: 0.5)
-                )
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

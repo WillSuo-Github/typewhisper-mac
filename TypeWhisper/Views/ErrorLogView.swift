@@ -65,15 +65,15 @@ struct ErrorLogView: View {
     }
 
     private var emptyState: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "checkmark.circle")
-                .font(.system(size: 48))
-                .foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-            Text(String(localized: "No errors recorded."))
-                .font(.title3)
-                .foregroundStyle(.secondary)
-        }
+        ContentUnavailableView(
+            String(localized: "No errors recorded."),
+            systemImage: "checkmark.circle",
+            description: Text(localizedAppText(
+                "Everything is running smoothly. Any transcription or plugin errors will appear here.",
+                de: "Alles läuft reibungslos. Eventuelle Fehler erscheinen hier.",
+                zh: "一切运行正常，转录或插件错误会显示在此处。"
+            ))
+        )
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 

@@ -12,32 +12,37 @@ struct StatisticsView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            SettingsPageHeader(String(localized: "Statistics")) {
-                timePeriodPicker
-            }
-            Divider()
-
-            ScrollView {
-                VStack(alignment: .leading, spacing: SettingsLayoutMetrics.sectionSpacing) {
-                    if viewModel.hasAnyData {
-                        overviewGrid
-                        metricsGrid
-                        chartSection
-                        HStack(alignment: .top, spacing: SettingsLayoutMetrics.cardSpacing) {
-                            appsSection
-                            modelsSection
-                        }
-                        heatmapSection
-                    } else {
-                        emptyStateCard
+        ScrollView {
+            VStack(alignment: .leading, spacing: SettingsLayoutMetrics.sectionSpacing) {
+                if viewModel.hasAnyData {
+                    overviewGrid
+                    metricsGrid
+                    chartSection
+                    HStack(alignment: .top, spacing: SettingsLayoutMetrics.cardSpacing) {
+                        appsSection
+                        modelsSection
                     }
+                    heatmapSection
+                } else {
+                    emptyStateCard
                 }
-                .padding(SettingsLayoutMetrics.pagePadding)
             }
+            .padding(SettingsLayoutMetrics.pagePadding)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .frame(minWidth: 500, minHeight: 400)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                StudioToolbarSegmentedControl(
+                    selection: $viewModel.selectedTimePeriod,
+                    options: [
+                        StudioSegmentOption(value: .week, title: TimePeriod.week.displayName),
+                        StudioSegmentOption(value: .month, title: TimePeriod.month.displayName),
+                        StudioSegmentOption(value: .allTime, title: TimePeriod.allTime.displayName)
+                    ]
+                )
+            }
+        }
     }
 
     // MARK: - Time period picker
@@ -658,15 +663,21 @@ private struct StatisticsStatCard: View {
 
     var body: some View {
         SettingsCard {
-            VStack(spacing: 6) {
-                Image(systemName: systemImage)
-                    .font(.title2)
-                    .foregroundStyle(Color.accentColor)
-                    .accessibilityHidden(true)
+            VStack(spacing: 8) {
+                ZStack {
+                    Circle()
+                        .fill(Color.accentColor.opacity(0.12))
+                        .frame(width: 32, height: 32)
+                    Image(systemName: systemImage)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Color.accentColor)
+                }
+                .accessibilityHidden(true)
+
                 CountUpText(value: value)
-                    .font(.title)
-                    .fontWeight(.bold)
+                    .font(.system(size: 24, weight: .semibold, design: .rounded))
                     .monospacedDigit()
+
                 Text(title)
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -690,23 +701,29 @@ struct StatisticsMetricCard: View {
     var trend: Double?
     /// Overrides `value` for VoiceOver, e.g. "2 minutes" instead of the compact "2m".
     var accessibilityValue: String?
-    @ScaledMetric(relativeTo: .title2) private var iconHeight = 24.0
+    @ScaledMetric(relativeTo: .title2) private var iconHeight = 28.0
 
     var body: some View {
         SettingsCard {
-            VStack(spacing: 6) {
-                Image(systemName: systemImage)
-                    .font(.title2)
-                    .frame(height: iconHeight)
-                    .foregroundStyle(Color.accentColor)
-                    .accessibilityHidden(true)
+            VStack(spacing: 7) {
+                ZStack {
+                    Circle()
+                        .fill(Color.accentColor.opacity(0.11))
+                        .frame(width: iconHeight, height: iconHeight)
+                    Image(systemName: systemImage)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Color.accentColor)
+                }
+                .accessibilityHidden(true)
+
                 CountUpText(value: value)
-                    .font(.title)
-                    .fontWeight(.bold)
+                    .font(.system(size: 22, weight: .semibold, design: .rounded))
                     .monospacedDigit()
+
                 if let trend {
                     trendLabel(trend)
                 }
+
                 Text(title)
                     .font(.caption)
                     .foregroundStyle(.secondary)

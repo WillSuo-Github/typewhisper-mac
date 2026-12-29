@@ -91,9 +91,6 @@ struct DictionarySettingsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SettingsPageHeader(String(localized: "Dictionary"))
-            Divider()
-
             if settingsNavigation.dictionaryPart == .learning {
                 SettingsPremiumPart(
                     backTitle: String(localized: "Dictionary"),

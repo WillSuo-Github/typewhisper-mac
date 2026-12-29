@@ -423,16 +423,29 @@ private enum IntegrationPluginSource: Equatable {
     }
 }
 
+/// Unified Models & Engines hub: active dictation engine + auto-unload memory +
+/// installed engines/model downloads + plugin marketplace discovery.
+struct ModelsAndEnginesView: View {
+    @ObservedObject private var settingsNavigation = SettingsNavigationCoordinator.shared
+
+    var body: some View {
+        PluginSettingsView(hubMode: true)
+    }
+}
+
 struct PluginSettingsView: View {
     @ObservedObject private var pluginManager = PluginManager.shared
     @ObservedObject private var registryService = PluginRegistryService.shared
     @ObservedObject private var modelManager = ServiceContainer.shared.modelManagerService
     @ObservedObject private var managedPolicyService = ServiceContainer.shared.managedPolicyService
+    @ObservedObject private var settingsNavigation = SettingsNavigationCoordinator.shared
     /// Both redraw Discover when Premium access changes.
     @ObservedObject private var premiumAccountService = ServiceContainer.shared.premiumAccountService
     @ObservedObject private var licenseService = ServiceContainer.shared.licenseService
-    /// Set when the view shows one installed plugin from the sidebar instead of the marketplace.
+    /// Set when the view shows one installed plugin directly instead of the marketplace.
     private let focusedPluginId: String?
+    /// Set when rendered as the unified Models & Engines hub with Installed / Discover tabs.
+    private let hubMode: Bool
     @State private var showUninstallAlert = false
     @State private var pluginToUninstall: LoadedPlugin?
     @State private var pendingBoundaryUpgradePlugin: RegistryPlugin?
@@ -450,23 +463,48 @@ struct PluginSettingsView: View {
     /// The module engine whose details Discover shows.
     @State private var shownModuleEngineOfferID: String?
 
-    init(focusedPluginId: String? = nil) {
+    init(focusedPluginId: String? = nil, hubMode: Bool = false) {
         self.focusedPluginId = focusedPluginId
+        self.hubMode = hubMode
     }
 
     private static var initialDiscoverHostingFilter: DiscoverHostingFilter {
         AppConstants.screenshotState == "integrations-local" ? .local : .all
     }
 
+    private var installedVisiblePlugins: [LoadedPlugin] {
+        let activeProviderId = modelManager.selectedProviderId
+        return pluginManager.loadedPlugins
+            .filter { $0.id != SpeakerTranscriptCoordinator.bundledPluginID }
+            .sorted { lhs, rhs in
+                let lhsActive = activeProviderId.map { pluginManager.transcriptionProviderIds(exposedBy: lhs.instance).contains($0) } ?? false
+                let rhsActive = activeProviderId.map { pluginManager.transcriptionProviderIds(exposedBy: rhs.instance).contains($0) } ?? false
+                if lhsActive != rhsActive { return lhsActive }
+                let lhsEngine = lhs.instance is any TranscriptionEnginePlugin
+                let rhsEngine = rhs.instance is any TranscriptionEnginePlugin
+                if lhsEngine != rhsEngine { return lhsEngine }
+                if lhs.isEnabled != rhs.isEnabled { return lhs.isEnabled }
+                return lhs.manifest.name.localizedCompare(rhs.manifest.name) == .orderedAscending
+            }
+    }
+
+    private var resolvedFocusedPlugin: LoadedPlugin? {
+        if let id = focusedPluginId ?? settingsNavigation.focusedPluginId,
+           let match = installedVisiblePlugins.first(where: { $0.id == id }) {
+            return match
+        }
+        return installedVisiblePlugins.first
+    }
+
     var body: some View {
         Group {
-            if let focusedPluginId {
+            if hubMode {
+                modelsHubContent
+            } else if let focusedPluginId {
                 installedPluginPage(pluginId: focusedPluginId)
             } else {
                 VStack(spacing: 0) {
                     integrationsHeader
-
-                    Divider()
 
                     ScrollView {
                         VStack(alignment: .leading, spacing: SettingsLayoutMetrics.sectionSpacing) {
@@ -594,6 +632,580 @@ struct PluginSettingsView: View {
             Button(String(localized: "OK")) { bulkUpdateFailures = [] }
         } message: {
             Text(bulkUpdateFailureMessage)
+        }
+    }
+
+    // MARK: - Unified Models & Engines Hub
+
+    private var modelsHubContent: some View {
+        Group {
+            switch settingsNavigation.modelsPart {
+            case .installed:
+                installedModelsHubView
+            case .discover:
+                ScrollView {
+                    VStack(alignment: .leading, spacing: SettingsLayoutMetrics.sectionSpacing) {
+                        incompatibleBundleRows
+                        availableTab
+                    }
+                    .padding(SettingsLayoutMetrics.pagePadding)
+                }
+            }
+        }
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                StudioToolbarSegmentedControl(
+                    selection: $settingsNavigation.modelsPart,
+                    options: [
+                        StudioSegmentOption(value: .installed, title: localizedAppText("Installed", de: "Installiert", zh: "已安装")),
+                        StudioSegmentOption(value: .discover, title: localizedAppText("Discover", de: "Entdecken", zh: "发现更多"))
+                    ]
+                )
+            }
+
+            ToolbarItemGroup(placement: .primaryAction) {
+                if registryService.availableUpdatesCount > 0 || registryService.isBulkUpdating {
+                    bulkUpdateControl
+                }
+
+                if settingsNavigation.modelsPart == .installed {
+                    Button {
+                        settingsNavigation.modelsPart = .discover
+                    } label: {
+                        Label(
+                            localizedAppText("Get Engines", de: "Mehr Engines", zh: "获取更多引擎"),
+                            systemImage: "plus"
+                        )
+                    }
+                    .help(localizedAppText("Browse and install additional speech and AI engines", de: "Weitere Sprach- und KI-Engines entdecken", zh: "浏览并安装更多语音和 AI 引擎"))
+                } else {
+                    #if !APPSTORE
+                    Button {
+                        installFromFile()
+                    } label: {
+                        Label(localizedAppText("Install Plugin", de: "Plugin installieren", zh: "从文件安装"), systemImage: "plus")
+                    }
+                    .help(String(localized: "Install from File..."))
+                    .disabled(registryService.isBulkUpdating)
+
+                    Menu {
+                        Button {
+                            pluginManager.openPluginsFolder()
+                        } label: {
+                            Label(String(localized: "Open Plugins Folder"), systemImage: "folder")
+                        }
+                        Button {
+                            openExternalURL(localizedTypeWhisperAddonsURLString())
+                        } label: {
+                            Label(localizedAppText("Open Online Catalog", de: "Online-Katalog öffnen", zh: "打开在线目录"), systemImage: "globe")
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .menuIndicator(.hidden)
+                    .help(localizedAppText("More Actions", de: "Weitere Aktionen", zh: "更多操作"))
+                    #endif
+                }
+            }
+        }
+        .task {
+            await registryService.fetchRegistry()
+        }
+    }
+
+    private var installedModelsHubView: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: SettingsLayoutMetrics.sectionSpacing) {
+                incompatibleBundleRows
+
+                activeDictationEngineBanner
+
+                if !installedVisiblePlugins.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        StudioSectionHeader(
+                            localizedAppText("Installed Engines & Plugins", de: "Installierte Engines & Plugins", zh: "已安装的引擎与插件"),
+                            subtitle: localizedAppText(
+                                "Select an engine below to download, load, or remove its models.",
+                                de: "Wähle unten eine Engine aus, um Modelle herunterzuladen, zu laden oder zu entfernen.",
+                                zh: "在下方选择引擎即可直接下载、加载或管理本地模型。"
+                            )
+                        ) {
+                            Text(localizedAppText(
+                                "\(installedVisiblePlugins.count) installed",
+                                de: "\(installedVisiblePlugins.count) installiert",
+                                zh: "共 \(installedVisiblePlugins.count) 项"
+                            ))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        }
+
+                        LazyVGrid(
+                            columns: [
+                                GridItem(.flexible(), spacing: 12),
+                                GridItem(.flexible(), spacing: 12)
+                            ],
+                            spacing: 12
+                        ) {
+                            ForEach(installedVisiblePlugins, id: \.id) { plugin in
+                                installedEngineSelectorTile(plugin)
+                            }
+                        }
+                    }
+
+                    if let focused = resolvedFocusedPlugin {
+                        focusedEngineWorkspace(focused)
+                            .id(focused.id)
+                    }
+                } else {
+                    SettingsEmptyState(
+                        systemImage: "cpu",
+                        title: localizedAppText("No Speech Engines Installed", de: "Keine Sprach-Engines installiert", zh: "尚未安装语音引擎"),
+                        message: localizedAppText(
+                            "Install a local or cloud transcription engine to start dictating.",
+                            de: "Installiere eine lokale oder Cloud-Transkriptions-Engine, um zu diktieren.",
+                            zh: "安装本地或云端语音识别引擎即可开始听写。"
+                        )
+                    ) {
+                        Button(localizedAppText("Browse Engines", de: "Engines entdecken", zh: "浏览并安装引擎")) {
+                            settingsNavigation.modelsPart = .discover
+                        }
+                        .buttonStyle(.borderedProminent)
+                    }
+                }
+            }
+            .padding(SettingsLayoutMetrics.pagePadding)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
+        }
+    }
+
+    private var activeDictationEngineBanner: some View {
+        let engines = pluginManager.transcriptionEngines
+        let activePlugin = modelManager.selectedProviderId.flatMap {
+            pluginManager.installedTranscriptionPlugin(for: $0)
+        }
+        let activeRegistry = activePlugin.flatMap { plugin in
+            registryService.registry.first(where: { $0.id == plugin.id })
+        }
+        let activeSource = activePlugin.map { integrationSource(for: $0, registryPlugin: activeRegistry) } ?? .builtIn
+
+        return SettingsCard {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(alignment: .center, spacing: 14) {
+                    IntegrationIcon(
+                        systemName: activeRegistry?.iconSystemName
+                            ?? activePlugin?.manifest.iconSystemName
+                            ?? "cpu.fill",
+                        tint: activeSource.tint,
+                        imageURL: activePlugin.flatMap {
+                            validatedHTTPSURL(activeRegistry?.iconURL)
+                                ?? validatedHTTPSURL($0.manifest.iconURL)
+                                ?? $0.iconResourceURL
+                        },
+                        darkImageURL: activePlugin.flatMap {
+                            validatedHTTPSURL(activeRegistry?.iconDarkURL)
+                                ?? validatedHTTPSURL($0.manifest.iconDarkURL)
+                        },
+                        customIcon: activePlugin?.moduleEngineAdapter?.makeIcon()
+                    )
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 8) {
+                            Text(localizedAppText("Active Speech Engine", de: "Aktive Sprach-Engine", zh: "当前听写引擎"))
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.secondary)
+
+                            StudioStatusPill(
+                                text: modelManager.isDictationModelLoading
+                                    ? localizedAppText("Loading…", de: "Wird geladen…", zh: "加载中…")
+                                    : (modelManager.isModelReady
+                                        ? localizedAppText("Ready", de: "Bereit", zh: "已就绪")
+                                        : localizedAppText("Not Ready", de: "Nicht bereit", zh: "未就绪")),
+                                style: modelManager.isDictationModelLoading
+                                    ? .loading
+                                    : (modelManager.isModelReady ? .ready : .warning)
+                            )
+                        }
+
+                        Text(activeEngineDisplayHeadline)
+                            .font(.headline)
+                            .lineLimit(1)
+                    }
+
+                    Spacer(minLength: 12)
+                }
+
+                Divider()
+                    .opacity(0.6)
+
+                activeEngineQuickControls(engines: engines)
+
+                if !modelManager.isModelReady && !engines.isEmpty {
+                    HStack(spacing: 8) {
+                        Image(systemName: "info.circle.fill")
+                            .foregroundStyle(.orange)
+                            .font(.caption)
+                        Text(localizedAppText(
+                            "Your selected model isn't loaded yet. Use Download & Load or Load in the model panel below.",
+                            de: "Dein gewähltes Modell ist noch nicht geladen. Nutze „Download & Load“ oder „Load“ im Modellbereich unten.",
+                            zh: "当前选中的模型尚未加载，请在下方模型列表中点击「Download & Load」或「Load」。"
+                        ))
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 7)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                }
+            }
+        }
+    }
+
+    private var activeEngineDisplayHeadline: String {
+        let engineName = modelManager.activeEngineName
+            ?? localizedAppText("No Engine Selected", de: "Keine Engine gewählt", zh: "尚未选择引擎")
+        if let providerId = modelManager.selectedProviderId,
+           let engine = pluginManager.transcriptionEngine(for: providerId),
+           let selectedId = engine.selectedModelId,
+           let model = engine.transcriptionModels.first(where: { $0.id == selectedId }) {
+            return "\(engineName) · \(model.displayName)"
+        }
+        return engineName
+    }
+
+    @ViewBuilder
+    private func activeEngineQuickControls(engines: [TranscriptionEnginePlugin]) -> some View {
+        Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 10) {
+            if !engines.isEmpty {
+                GridRow {
+                    Text(localizedAppText("Default Engine", de: "Standard-Engine", zh: "默认引擎"))
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+                        .gridColumnAlignment(.leading)
+
+                    Picker(String(localized: "Default Engine"), selection: Binding(
+                        get: { modelManager.selectedProviderId },
+                        set: { newValue in
+                            if let newValue {
+                                modelManager.selectProvider(newValue)
+                                if let plugin = pluginManager.installedTranscriptionPlugin(for: newValue) {
+                                    settingsNavigation.focusedPluginId = plugin.id
+                                }
+                            }
+                        }
+                    )) {
+                        Text(String(localized: "None")).tag(nil as String?)
+                        Divider()
+                        ForEach(engines, id: \.providerId) { engine in
+                            EngineNameLabel(
+                                engine: engine,
+                                note: engine.isConfigured ? nil : String(localized: "not ready")
+                            )
+                            .tag(engine.providerId as String?)
+                            .disabled(!modelManager.canUseForTranscription(engine))
+                        }
+                    }
+                    .labelsHidden()
+                    .controlSize(.small)
+                    .disabled(pluginManager.selectionPolicy.enforcesTranscription)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+
+                    Text(localizedAppText("Auto-unload", de: "Auto-Entladen", zh: "空闲卸载"))
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+
+                    Picker(String(localized: "Auto-unload model"), selection: Binding(
+                        get: { modelManager.autoUnloadSeconds },
+                        set: { modelManager.autoUnloadSeconds = $0 }
+                    )) {
+                        Text(String(localized: "Never")).tag(0)
+                        Divider()
+                        Text(String(localized: "Immediate")).tag(-1)
+                        Text(String(localized: "After 2 minutes")).tag(120)
+                        Text(String(localized: "After 5 minutes")).tag(300)
+                        Text(String(localized: "After 10 minutes")).tag(600)
+                        Text(String(localized: "After 30 minutes")).tag(1800)
+                        Text(String(localized: "After 1 hour")).tag(3600)
+                    }
+                    .labelsHidden()
+                    .controlSize(.small)
+                    .help(String(localized: "Automatically unloads local models from memory after inactivity. It reloads when needed. Does not affect cloud engines."))
+                }
+
+                if let providerId = modelManager.selectedProviderId,
+                   let engine = pluginManager.transcriptionEngine(for: providerId),
+                   modelManager.canUseForTranscription(engine),
+                   engine.transcriptionModels.count > 1 {
+                    GridRow {
+                        Text(String(localized: "Model"))
+                            .font(.caption.weight(.medium))
+                            .foregroundStyle(.secondary)
+
+                        Picker(String(localized: "Model"), selection: Binding(
+                            get: { engine.selectedModelId },
+                            set: { if let id = $0 { modelManager.selectModel(id, of: providerId) } }
+                        )) {
+                            ForEach(engine.transcriptionModels, id: \.id) { model in
+                                Text(model.displayName).tag(model.id as String?)
+                            }
+                        }
+                        .labelsHidden()
+                        .controlSize(.small)
+                        .disabled(pluginManager.selectionPolicy.enforcesTranscription)
+                        .gridCellColumns(3)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                }
+            }
+        }
+    }
+
+    private func installedEngineSelectorTile(_ plugin: LoadedPlugin) -> some View {
+        let registryPlugin = registryService.registry.first(where: { $0.id == plugin.id })
+        let source = integrationSource(for: plugin, registryPlugin: registryPlugin)
+        let hosting = resolvedHosting(for: plugin, registryPlugin: registryPlugin)
+        let isSelected = resolvedFocusedPlugin?.id == plugin.id
+        let providerIds = pluginManager.transcriptionProviderIds(exposedBy: plugin.instance)
+        let isActiveSpeech = modelManager.selectedProviderId.map { providerIds.contains($0) } ?? false
+        let hasUpdate: Bool = {
+            if case .updateAvailable = registryService.installInfo(for: plugin.id) { return true }
+            return false
+        }()
+        let downloadedCount: Int = {
+            guard plugin.isRuntimeLoaded,
+                  let manager = plugin.instance as? any PluginDownloadedModelManaging else { return 0 }
+            return manager.downloadedModels.count
+        }()
+
+        var subtitleParts: [String] = []
+        if !plugin.isEnabled {
+            subtitleParts.append(localizedAppText("Disabled", de: "Deaktiviert", zh: "已停用"))
+        } else if isActiveSpeech {
+            subtitleParts.append(localizedAppText("Active", de: "Aktiv", zh: "使用中"))
+        }
+        subtitleParts.append(hosting == .cloud ? String(localized: "Cloud") : String(localized: "Local"))
+        if downloadedCount > 0 {
+            subtitleParts.append(localizedAppText(
+                "\(downloadedCount) downloaded",
+                de: "\(downloadedCount) geladen",
+                zh: "已下载 \(downloadedCount) 个"
+            ))
+        }
+
+        return Button {
+            settingsNavigation.focusedPluginId = plugin.id
+        } label: {
+            SettingsCard(selected: isSelected, accent: .accentColor) {
+                HStack(spacing: 11) {
+                    IntegrationIcon(
+                        systemName: registryPlugin?.iconSystemName ?? plugin.manifest.iconSystemName ?? "puzzlepiece.extension",
+                        tint: source.tint,
+                        imageURL: validatedHTTPSURL(registryPlugin?.iconURL)
+                            ?? validatedHTTPSURL(plugin.manifest.iconURL)
+                            ?? plugin.iconResourceURL,
+                        darkImageURL: validatedHTTPSURL(registryPlugin?.iconDarkURL)
+                            ?? validatedHTTPSURL(plugin.manifest.iconDarkURL),
+                        customIcon: plugin.moduleEngineAdapter?.makeIcon(),
+                        size: 34
+                    )
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 5) {
+                            Text(plugin.manifest.name)
+                                .font(.callout.weight(.semibold))
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+
+                            if hasUpdate {
+                                Image(systemName: "arrow.down.circle.fill")
+                                    .font(.caption2)
+                                    .foregroundStyle(Color.accentColor)
+                            }
+                        }
+
+                        Text(subtitleParts.joined(separator: " · "))
+                            .font(.caption)
+                            .foregroundStyle(isActiveSpeech ? Color.green : .secondary)
+                            .lineLimit(1)
+                    }
+
+                    Spacer(minLength: 4)
+
+                    if isActiveSpeech {
+                        Circle()
+                            .fill(Color.green)
+                            .frame(width: 7, height: 7)
+                    }
+                }
+            }
+            .opacity(plugin.isEnabled ? 1 : 0.65)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(plugin.manifest.name)
+        .accessibilityValue(subtitleParts.joined(separator: ", "))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    @ViewBuilder
+    private func focusedEngineWorkspace(_ plugin: LoadedPlugin) -> some View {
+        let settingsView = plugin.supportsSettingsWindow ? plugin.instance.settingsView : nil
+
+        SettingsCard {
+            VStack(alignment: .leading, spacing: 14) {
+                compactFocusedPluginHeader(plugin)
+
+                Divider()
+                    .opacity(0.6)
+
+                if let moduleEngine = plugin.moduleEngineAdapter, let settingsView, plugin.isEnabled {
+                    VStack(alignment: .leading, spacing: 14) {
+                        ModuleEngineStatusView(adapter: moduleEngine)
+                        settingsView
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                    }
+                } else if settingsView == nil || !plugin.isEnabled {
+                    VStack(alignment: .leading, spacing: 12) {
+                        if let moduleEngine = plugin.moduleEngineAdapter {
+                            ModuleEngineStatusView(adapter: moduleEngine, showsSummary: false)
+                        }
+                        installedPluginRow(plugin)
+                        installedPluginPlaceholder(plugin)
+                            .padding(.vertical, 20)
+                    }
+                } else if let settingsView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        installedPluginRow(plugin)
+                        settingsView
+                            .frame(maxWidth: .infinity, alignment: .topLeading)
+                    }
+                }
+            }
+        }
+    }
+
+    private func compactFocusedPluginHeader(_ plugin: LoadedPlugin) -> some View {
+        let registryPlugin = registryService.registry.first(where: { $0.id == plugin.id })
+        let source = integrationSource(for: plugin, registryPlugin: registryPlugin)
+        let hosting = resolvedHosting(for: plugin, registryPlugin: registryPlugin)
+        let categories = categoriesForPlugin(plugin, registryPlugin: registryPlugin)
+        let restartRequired = registryService.installStates[plugin.id]?.requiresRestart == true
+        let detailsURL = validatedExternalURL(pluginDetailURLString(
+            pluginId: plugin.id,
+            registryDetailsURL: registryPlugin?.detailsURL,
+            manifestDetailsURL: plugin.manifest.detailsURL
+        ))
+        let homepageURL = validatedExternalURL(registryPlugin?.homepageURL ?? plugin.manifest.homepageURL)
+
+        var metaParts: [String] = []
+        if plugin.origin != .module {
+            metaParts.append(installedPluginSummary(plugin))
+        }
+        metaParts.append(hosting == .cloud ? String(localized: "Cloud") : String(localized: "Local"))
+        metaParts.append(contentsOf: categories.map(\.badgeTitle))
+
+        return HStack(alignment: .center, spacing: 12) {
+            IntegrationIcon(
+                systemName: registryPlugin?.iconSystemName ?? plugin.manifest.iconSystemName ?? "puzzlepiece.extension",
+                tint: source.tint,
+                imageURL: validatedHTTPSURL(registryPlugin?.iconURL)
+                    ?? validatedHTTPSURL(plugin.manifest.iconURL)
+                    ?? plugin.iconResourceURL,
+                darkImageURL: validatedHTTPSURL(registryPlugin?.iconDarkURL)
+                    ?? validatedHTTPSURL(plugin.manifest.iconDarkURL),
+                customIcon: plugin.moduleEngineAdapter?.makeIcon(),
+                size: 38
+            )
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(plugin.manifest.name)
+                    .font(.title3.weight(.semibold))
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+
+                Text(metaParts.joined(separator: " · "))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            .layoutPriority(1)
+
+            Spacer(minLength: 12)
+
+            HStack(spacing: 8) {
+                if installedPluginOffersUpdate(plugin, registryPlugin: registryPlugin) {
+                    Button {
+                        if let registryPlugin { startInstall(registryPlugin) }
+                    } label: {
+                        Label(String(localized: "Update"), systemImage: "arrow.down.circle")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                }
+
+                if plugin.isEnabled {
+                    installedPluginEngineControl(plugin, compact: false)
+                    if let llmProvider = plugin.instance as? any LLMProviderPlugin {
+                        InstalledPluginWorkflowLLMControl(provider: llmProvider, compact: false)
+                    }
+                }
+
+                Menu {
+                    if let detailsURL {
+                        Button {
+                            NSWorkspace.shared.open(detailsURL)
+                        } label: {
+                            Label(localizedAppText("Details", de: "Details", zh: "查看详情"), systemImage: "arrow.up.right.square")
+                        }
+                    }
+
+                    if let homepageURL {
+                        Button {
+                            NSWorkspace.shared.open(homepageURL)
+                        } label: {
+                            Label(localizedAppText("Homepage", de: "Homepage", zh: "访问主页"), systemImage: "globe")
+                        }
+                    }
+
+                    if detailsURL != nil || homepageURL != nil {
+                        Divider()
+                    }
+
+                    if plugin.isEnabled {
+                        Button {
+                            PluginManager.shared.setPluginEnabled(plugin.id, enabled: false)
+                        } label: {
+                            Label(localizedAppText("Disable", de: "Deaktivieren", zh: "停用插件"), systemImage: "pause.circle")
+                        }
+                        .disabled(restartRequired)
+                    } else {
+                        Button {
+                            PluginManager.shared.setPluginEnabled(plugin.id, enabled: true)
+                        } label: {
+                            Label(localizedAppText("Enable", de: "Aktivieren", zh: "启用插件"), systemImage: "play.circle")
+                        }
+                        .disabled(restartRequired || pluginManager.policyRefusals[plugin.id] != nil)
+                    }
+
+                    if !plugin.isBundled {
+                        Divider()
+                        Button(role: .destructive) {
+                            pluginToUninstall = plugin
+                            showUninstallAlert = true
+                        } label: {
+                            Label(String(localized: "Uninstall"), systemImage: "trash")
+                        }
+                    }
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .controlSize(.small)
+                .fixedSize()
+                .help(localizedAppText("Plugin Options", de: "Plugin-Optionen", zh: "插件选项"))
+            }
+            .controlSize(.small)
+            .disabled(registryService.isBulkUpdating)
         }
     }
 
@@ -1253,10 +1865,6 @@ struct PluginSettingsView: View {
 
     private var availableTab: some View {
         VStack(alignment: .leading, spacing: 16) {
-            // The App Store edition offers only the plugins inside the app.
-            #if !APPSTORE
-            discoverHero
-            #endif
             discoverFilterBar
 
             switch registryService.fetchState {
@@ -1671,10 +2279,14 @@ struct PluginSettingsView: View {
             }
         }
         .padding(.horizontal, 12)
-        .padding(.vertical, 12)
+        .padding(.vertical, 9)
         .background {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color(nsColor: .controlBackgroundColor))
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .fill(Color(nsColor: .controlBackgroundColor).opacity(0.85))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.75)
+                )
         }
     }
 
@@ -1956,10 +2568,10 @@ private func pluginDetailURLString(
 
 private func integrationGroupedSurface(cornerRadius: CGFloat) -> some View {
     RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-        .fill(Color(nsColor: .controlBackgroundColor))
+        .fill(Color(nsColor: .controlBackgroundColor).opacity(0.75))
         .overlay(
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                .stroke(Color.black.opacity(0.05), lineWidth: 1)
+                .strokeBorder(Color.primary.opacity(0.09), lineWidth: 0.75)
         )
 }
 
@@ -2239,6 +2851,7 @@ private struct IntegrationIcon: View {
     var darkImageURL: URL?
     /// A logo the app draws itself, such as a module engine's, shown instead of the URLs.
     var customIcon: AnyView?
+    var size: CGFloat = 44
     @Environment(\.colorScheme) private var colorScheme
     @State private var loadedImage: NSImage?
 
@@ -2250,30 +2863,38 @@ private struct IntegrationIcon: View {
         }
     }
 
+    private var glyphSize: CGFloat {
+        (size * 0.58).rounded()
+    }
+
+    private var cornerRadius: CGFloat {
+        (size * 0.24).rounded()
+    }
+
     var body: some View {
         Group {
             if let customIcon {
                 customIcon
-                    .frame(width: 26, height: 26)
+                    .frame(width: glyphSize, height: glyphSize)
             } else if let image = loadedImage {
                 Image(nsImage: image)
                     .resizable()
                     .scaledToFit()
-                    .frame(width: 26, height: 26)
+                    .frame(width: glyphSize, height: glyphSize)
             } else {
                 Image(systemName: systemName)
-                    .font(.system(size: 20, weight: .semibold))
+                    .font(.system(size: (size * 0.45).rounded(), weight: .semibold))
                     .foregroundStyle(tint)
             }
         }
-        .frame(width: 44, height: 44)
+        .frame(width: size, height: size)
         .background {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(tint.opacity(0.12))
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .fill(tint.opacity(0.13))
         }
         .overlay {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(tint.opacity(0.14), lineWidth: 1)
+            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                .strokeBorder(tint.opacity(0.18), lineWidth: 0.75)
         }
         // The plugin name always sits next to the logo.
         .accessibilityHidden(true)
@@ -2404,9 +3025,14 @@ private struct InstalledPluginRow: View {
             }
             }
             .background {
-                integrationGroupedSurface(cornerRadius: 14)
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Color.primary.opacity(0.035))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .strokeBorder(Color.primary.opacity(0.07), lineWidth: 0.5)
+                    )
             }
-            .padding(.bottom, SettingsLayoutMetrics.sectionSpacing)
+            .padding(.bottom, 12)
             }
         }
         .onAppear {

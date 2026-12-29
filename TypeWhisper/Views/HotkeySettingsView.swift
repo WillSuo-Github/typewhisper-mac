@@ -8,25 +8,21 @@ struct HotkeySettingsView: View {
     private let secureInputRefresh = Timer.publish(every: 3, on: .main, in: .common).autoconnect()
 
     var body: some View {
-        VStack(spacing: 0) {
-            SettingsPageHeader(String(localized: "Hotkeys"))
-            Divider()
-
-            Form {
-                if secureInputDiagnostics.isActive {
-                    Section {
-                    Label {
-                        Text(String(localized: "Secure Input is active in \(secureInputDiagnostics.userFacingOwner). Standard key+modifier shortcuts should keep working. Fallback-only shortcut types may not work until that app leaves password or sensitive input."))
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                    } icon: {
-                        Image(systemName: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange)
-                    }
-                    }
+        Form {
+            if secureInputDiagnostics.isActive {
+                Section {
+                Label {
+                    Text(String(localized: "Secure Input is active in \(secureInputDiagnostics.userFacingOwner). Standard key+modifier shortcuts should keep working. Fallback-only shortcut types may not work until that app leaves password or sensitive input."))
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
                 }
+                }
+            }
 
-                Section(String(localized: "Hotkeys")) {
+            Section(localizedAppText("Dictation", de: "Diktat", zh: "听写快捷键")) {
                 MultiHotkeySlotRecorder(
                     slot: .hybrid,
                     title: String(localized: "Hybrid"),
@@ -132,11 +128,8 @@ struct HotkeySettingsView: View {
                 )
                 }
                 #endif
-            }
-            .formStyle(.grouped)
-            .padding(.horizontal, SettingsLayoutMetrics.pagePadding)
-            .padding(.bottom, SettingsLayoutMetrics.pagePadding)
         }
+        .formStyle(.grouped)
         .frame(minWidth: 500, minHeight: 300)
         .onReceive(secureInputRefresh) { _ in
             secureInputDiagnostics = SecureInputDiagnosticsProvider.snapshot()

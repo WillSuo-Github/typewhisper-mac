@@ -32,73 +32,67 @@ struct LicenseSettingsView: View {
     @State private var planChoiceCount = 0
 
     var body: some View {
-        VStack(spacing: 0) {
-            SettingsPageHeader(String(localized: "License"))
-            Divider()
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    Color.clear
+                        .frame(height: 0)
+                        .id(ScrollAnchor.top)
 
-            ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Color.clear
-                            .frame(height: 0)
-                            .id(ScrollAnchor.top)
+                    heroSection
 
-                        heroSection
-
-                        if license.isLicenseManaged {
-                            managedLicenseSection
-                        } else {
-                            planTableSection
-
-                            if license.licenseStatus == .active {
-                                activeLicenseSection
-                            } else if license.requiresCommercialLicense {
-                                purchaseSection
-                                    .id(ScrollAnchor.purchase)
-                            }
-                        }
-
-                        supporterSection
-                            .id(ScrollAnchor.supporter)
-
-                        if !license.isLicenseManaged {
-                            sharedActivationSection
-                                .id(ScrollAnchor.activationKey)
-                        }
-                    }
-                    .padding(.horizontal, SettingsLayoutMetrics.pagePadding)
-                    .frame(maxWidth: 980, alignment: .topLeading)
-                    .onGeometryChange(for: CGFloat.self) { proxy in
-                        proxy.size.width
-                    } action: { width in
-                        // Four plans side by side need room for their facts.
-                        planColumnsPerRow = width >= 760 ? 4 : 2
-                    }
-                }
-                .frame(minWidth: 560, minHeight: 360)
-                .onChange(of: activationNotice) { _, notice in
-                    announceActivationResult(notice, isError: false)
-                }
-                .onChange(of: license.activationError) { _, error in
-                    announceActivationResult(error, isError: true)
-                }
-                .onChange(of: license.supporterActivationError) { _, error in
-                    announceActivationResult(error, isError: true)
-                }
-                .task(id: "\(license.supporterStatus.rawValue)-\(license.supporterTier?.rawValue ?? "none")") {
-                    if license.isSupporter {
-                        await supporterDiscord.refreshStatusIfNeeded()
+                    if license.isLicenseManaged {
+                        managedLicenseSection
                     } else {
-                        supporterDiscord.handleSupporterEntitlementRemoved()
+                        planTableSection
+
+                        if license.licenseStatus == .active {
+                            activeLicenseSection
+                        } else if license.requiresCommercialLicense {
+                            purchaseSection
+                                .id(ScrollAnchor.purchase)
+                        }
+                    }
+
+                    supporterSection
+                        .id(ScrollAnchor.supporter)
+
+                    if !license.isLicenseManaged {
+                        sharedActivationSection
+                            .id(ScrollAnchor.activationKey)
                     }
                 }
-                .onReceive(settingsNavigation.$request.compactMap { $0 }) { request in
-                    guard request.tab == .license else { return }
-                    handleNavigation(request.licenseTarget ?? .top, proxy: proxy)
+                .padding(.horizontal, SettingsLayoutMetrics.pagePadding)
+                .frame(maxWidth: 980, alignment: .topLeading)
+                .onGeometryChange(for: CGFloat.self) { proxy in
+                    proxy.size.width
+                } action: { width in
+                    planColumnsPerRow = width >= 760 ? 4 : 2
                 }
-                .onChange(of: planChoiceCount) { _, _ in
-                    scrollToPurchase(after: license.usageIntent, proxy: proxy)
+            }
+            .frame(minWidth: 560, minHeight: 360)
+            .onChange(of: activationNotice) { _, notice in
+                announceActivationResult(notice, isError: false)
+            }
+            .onChange(of: license.activationError) { _, error in
+                announceActivationResult(error, isError: true)
+            }
+            .onChange(of: license.supporterActivationError) { _, error in
+                announceActivationResult(error, isError: true)
+            }
+            .task(id: "\(license.supporterStatus.rawValue)-\(license.supporterTier?.rawValue ?? "none")") {
+                if license.isSupporter {
+                    await supporterDiscord.refreshStatusIfNeeded()
+                } else {
+                    supporterDiscord.handleSupporterEntitlementRemoved()
                 }
+            }
+            .onReceive(settingsNavigation.$request.compactMap { $0 }) { request in
+                guard request.tab == .license else { return }
+                handleNavigation(request.licenseTarget ?? .top, proxy: proxy)
+            }
+            .onChange(of: planChoiceCount) { _, _ in
+                scrollToPurchase(after: license.usageIntent, proxy: proxy)
             }
         }
     }

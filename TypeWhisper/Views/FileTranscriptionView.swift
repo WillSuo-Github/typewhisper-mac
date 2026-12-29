@@ -13,19 +13,15 @@ struct FileTranscriptionView: View {
     @State private var expandedFileId: UUID?
 
     var body: some View {
-        VStack(spacing: 0) {
-            SettingsPageHeader(String(localized: "File Transcription"))
-            Divider()
-
-            Form {
-                Section {
-                    if viewModel.files.isEmpty {
-                        dropZone
-                    } else {
-                        fileList
-                        controls
-                    }
+        Form {
+            Section {
+                if viewModel.files.isEmpty {
+                    dropZone
+                } else {
+                    fileList
+                    controls
                 }
+            }
 
                 Section(String(localized: "Auto-Save")) {
                     autoSaveSettings
@@ -232,11 +228,8 @@ struct FileTranscriptionView: View {
                         }
                     }
                 }
-            }
-            .formStyle(.grouped)
-            .padding(.horizontal, SettingsLayoutMetrics.pagePadding)
-            .padding(.bottom, SettingsLayoutMetrics.pagePadding)
         }
+        .formStyle(.grouped)
         .frame(minWidth: 500, minHeight: 400)
         .onDrop(of: [.fileURL], isTargeted: $isDragTargeted) { providers in
             handleDrop(providers)

@@ -117,7 +117,7 @@ struct SettingsManagedAppWindowScene: Scene {
                 .disablesManagedAppWindowRestoration()
         }
         .windowResizability(.contentMinSize)
-        .defaultSize(width: 1050, height: 600)
+        .defaultSize(width: 1080, height: 720)
     }
 }
 

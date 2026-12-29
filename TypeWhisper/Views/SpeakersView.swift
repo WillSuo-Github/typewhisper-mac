@@ -48,40 +48,38 @@ struct SpeakersView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            SettingsPageHeader(
-                String(localized: "speakers.page.title"),
-                summary: String(localized: "speakers.page.summary")
-            ) {
+        ScrollView {
+            VStack(alignment: .leading, spacing: SettingsLayoutMetrics.sectionSpacing) {
                 if hasAccess {
-                    Picker(String(localized: "speakers.page.title"), selection: $section) {
-                        ForEach(Section.allCases) { section in
-                            Text(section.title).tag(section)
+                    HStack {
+                        Text(String(localized: "speakers.page.summary"))
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 12)
+                        Picker(String(localized: "speakers.page.title"), selection: $section) {
+                            ForEach(Section.allCases) { section in
+                                Text(section.title).tag(section)
+                            }
                         }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .fixedSize()
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .fixedSize()
                 }
-            }
-            Divider()
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: SettingsLayoutMetrics.sectionSpacing) {
-                    if !hasAccess {
-                        lockedCard
-                        howItWorks
-                        recordingsList
-                    } else {
-                        switch section {
-                        case .recordings: recordingsTab
-                        case .people: peopleTab
-                        case .setup: setupTab
-                        }
+                if !hasAccess {
+                    lockedCard
+                    howItWorks
+                    recordingsList
+                } else {
+                    switch section {
+                    case .recordings: recordingsTab
+                    case .people: peopleTab
+                    case .setup: setupTab
                     }
                 }
-                .padding(SettingsLayoutMetrics.pagePadding)
             }
+            .padding(SettingsLayoutMetrics.pagePadding)
         }
         .frame(minWidth: 500, minHeight: 400)
         .onDrop(of: [.fileURL], isTargeted: $isDragTargeted) { providers in

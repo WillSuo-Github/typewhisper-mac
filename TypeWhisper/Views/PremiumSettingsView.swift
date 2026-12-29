@@ -41,53 +41,48 @@ struct PremiumSettingsView: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            SettingsPageHeader(String(localized: "Premium"))
-            Divider()
+        ScrollView {
+            VStack(alignment: .leading, spacing: SettingsLayoutMetrics.sectionSpacing) {
+                PremiumAccessStatusBar(
+                    summary: access.summary,
+                    onManageAccess: {
+                        windowPresenter.present(.access)
+                    }
+                )
 
-            ScrollView {
-                VStack(alignment: .leading, spacing: SettingsLayoutMetrics.sectionSpacing) {
-                    PremiumAccessStatusBar(
-                        summary: access.summary,
-                        onManageAccess: {
-                            windowPresenter.present(.access)
+                #if APPSTORE
+                AppStorePremiumStoreView(premiumAccount: premiumAccount, windowPresenter: windowPresenter)
+                #endif
+
+                if access.hasAnyPremiumAccess {
+                    PremiumActiveFeatureOverview(
+                        licenseService: license,
+                        premiumAccount: premiumAccount,
+                        syncController: syncController,
+                        correctionLearningService: correctionLearningService,
+                        calendarController: ServiceContainer.shared.calendarMeetingAutomationController,
+                        windowPresenter: windowPresenter,
+                        moduleCards: modules.contributions.premiumCards
+                    )
+                } else {
+                    #if !APPSTORE
+                    PremiumLockedFeatureOverview(
+                        isSupporter: license.isSupporter,
+                        showsUnlock: !ManagedPromptPolicy.suppressesOptionalPrompts(managedPolicyService.current),
+                        moduleCards: modules.contributions.premiumCards,
+                        onUnlock: {
+                            settingsNavigation.navigateToLicense(target: .top)
                         }
                     )
-
-                    #if APPSTORE
-                    AppStorePremiumStoreView(premiumAccount: premiumAccount, windowPresenter: windowPresenter)
                     #endif
-
-                    if access.hasAnyPremiumAccess {
-                        PremiumActiveFeatureOverview(
-                            licenseService: license,
-                            premiumAccount: premiumAccount,
-                            syncController: syncController,
-                            correctionLearningService: correctionLearningService,
-                            calendarController: ServiceContainer.shared.calendarMeetingAutomationController,
-                            windowPresenter: windowPresenter,
-                            moduleCards: modules.contributions.premiumCards
-                        )
-                    } else {
-                        #if !APPSTORE
-                        PremiumLockedFeatureOverview(
-                            isSupporter: license.isSupporter,
-                            showsUnlock: !ManagedPromptPolicy.suppressesOptionalPrompts(managedPolicyService.current),
-                            moduleCards: modules.contributions.premiumCards,
-                            onUnlock: {
-                                settingsNavigation.navigateToLicense(target: .top)
-                            }
-                        )
-                        #endif
-                    }
-
-                    if modules.isStub {
-                        PremiumModulesMissingNote()
-                    }
                 }
-                .padding(SettingsLayoutMetrics.pagePadding)
-                .frame(maxWidth: 980, alignment: .topLeading)
+
+                if modules.isStub {
+                    PremiumModulesMissingNote()
+                }
             }
+            .padding(SettingsLayoutMetrics.pagePadding)
+            .frame(maxWidth: 980, alignment: .topLeading)
         }
         .frame(minWidth: 560, minHeight: 360, alignment: .topLeading)
     }

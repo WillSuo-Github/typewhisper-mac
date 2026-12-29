@@ -31,9 +31,6 @@ struct AudioRecorderView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SettingsPageHeader(String(localized: "settings.tab.recorder"))
-            Divider()
-
             if settingsNavigation.recorderPart == .meetings {
                 SettingsPremiumPart(
                     backTitle: String(localized: "settings.tab.recorder"),
@@ -49,7 +46,7 @@ struct AudioRecorderView: View {
             } else {
             PremiumActiveFeatureOverview.link(to: .calendarMeeting)
                 .padding(.horizontal, SettingsLayoutMetrics.pagePadding)
-                .padding(.top, SettingsLayoutMetrics.pagePadding)
+                .padding(.top, 14)
 
             Form {
             // Recording Controls
@@ -377,8 +374,6 @@ struct AudioRecorderView: View {
             }
             }
             .formStyle(.grouped)
-            .padding(.horizontal, SettingsLayoutMetrics.pagePadding)
-            .padding(.bottom, SettingsLayoutMetrics.pagePadding)
             }
         }
         .frame(minWidth: 500, minHeight: 400)

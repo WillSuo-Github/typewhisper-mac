@@ -631,9 +631,9 @@ struct MenuBarView: View {
 
         case .chooseEngine:
             Button {
-                quickSelection.openDictationSettings()
+                openSettingsTab(.models)
             } label: {
-                Label(String(localized: "Choose Engine..."), systemImage: "waveform")
+                Label(String(localized: "Choose Engine..."), systemImage: "cpu")
             }
 
         case .fixLastError:
@@ -816,6 +816,9 @@ struct MenuBarView: View {
                 }
             }
             Divider()
+            Button(localizedAppText("Manage & Download Models...", de: "Modelle verwalten & laden…", zh: "管理与下载模型…")) {
+                openSettingsTab(.models)
+            }
             dictationSettingsButton
         } label: {
             Label(

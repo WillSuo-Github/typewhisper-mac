@@ -14,18 +14,30 @@ private func completeApplicationRelaunch(_ application: NSRunningApplication?, _
 
 struct GeneralSettingsView: View {
     @ObservedObject private var launchAtLogin = ServiceContainer.shared.launchAtLoginController
+    @ObservedObject private var updateCoordinator = ServiceContainer.shared.managedUpdateCoordinator
+    @AppStorage(UserDefaultsKeys.updateChannel) private var selectedUpdateChannelRawValue = AppConstants.defaultReleaseChannel.rawValue
     @State private var appLanguage = preferredAppLanguageCode()
     @State private var showRestartAlert = false
 
-    var body: some View {
-        VStack(spacing: 0) {
-            SettingsPageHeader(String(localized: "General"))
-            Divider()
+    private var selectedUpdateChannel: AppConstants.ReleaseChannel {
+        _ = selectedUpdateChannelRawValue
+        return updateCoordinator.effectiveChannel.value
+    }
 
-            Form {
-                // The spoken language lives on the Dictation page next to the engine
-                // it applies to; this page keeps the app language.
-                Section(String(localized: "Language")) {
+    private var updateChannelBinding: Binding<AppConstants.ReleaseChannel> {
+        Binding(
+            get: { selectedUpdateChannel },
+            set: { newChannel in
+                guard selectedUpdateChannel != newChannel, !updateCoordinator.policy.isChannelLocked else { return }
+                selectedUpdateChannelRawValue = newChannel.rawValue
+                UpdateChecker.shared?.resetUpdateCycleAfterSettingsChange()
+            }
+        )
+    }
+
+    var body: some View {
+        Form {
+            Section(String(localized: "Language")) {
                 Picker(String(localized: "App Language"), selection: $appLanguage) {
                     Text(String(localized: "English")).tag("en")
                     Text(String(localized: "Deutsch")).tag("de")
@@ -41,7 +53,7 @@ struct GeneralSettingsView: View {
                 }
             }
 
-                Section(String(localized: "Startup")) {
+            Section(String(localized: "Startup")) {
                 Toggle(String(localized: "Launch at Login"), isOn: Binding(
                     get: { launchAtLogin.isEnabled || launchAtLogin.requiresApproval },
                     set: { launchAtLogin.setUserChoice($0) }
@@ -70,15 +82,50 @@ struct GeneralSettingsView: View {
                 }
             }
 
-                APIKeySyncSettingsSection()
+            #if !APPSTORE
+            Section(localizedAppText("Software Updates", de: "Software-Updates", zh: "软件更新")) {
+                let updatePolicy = updateCoordinator.policy
+                let checkRefusal = updateCoordinator.checkRefusal
+                Picker(String(localized: "Update Channel"), selection: updateChannelBinding) {
+                    ForEach(updatePolicy.selectableChannels(current: selectedUpdateChannel), id: \.self) { channel in
+                        Text(channel.selectionDisplayName)
+                            .tag(channel)
+                    }
+                }
+                .pickerStyle(.menu)
+                .disabled(updatePolicy.isChannelLocked)
+                .managedLockAccessibilityHint(isLocked: updatePolicy.isChannelLocked, reason: nil)
+
+                Text(selectedUpdateChannel.updateDescription)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                if updatePolicy.isChannelLocked {
+                    ManagedByOrganizationLabel()
+                } else if updatePolicy.allowedChannels != nil {
+                    ManagedByOrganizationLabel(text: String(localized: "Your organization limits the available update channels."))
+                }
+
+                if let checkRefusal {
+                    ManagedByOrganizationLabel(text: checkRefusal)
+                } else if let version = updateCoordinator.announcedVersion {
+                    ManagedByOrganizationLabel(text: String(localized: "TypeWhisper \(version) is available."))
+                }
+
+                LabeledContent(localizedAppText("Updates", de: "Updates", zh: "检查更新")) {
+                    Button(String(localized: "Check for Updates...")) {
+                        UpdateChecker.shared?.checkForUpdates()
+                    }
+                    .disabled(checkRefusal != nil || UpdateChecker.shared?.canCheckForUpdates() != true)
+                    .managedLockAccessibilityHint(isLocked: checkRefusal != nil, reason: checkRefusal)
+                }
             }
-            .formStyle(.grouped)
-            .padding(.horizontal, SettingsLayoutMetrics.pagePadding)
-            .padding(.bottom, SettingsLayoutMetrics.pagePadding)
+            #endif
+
+            APIKeySyncSettingsSection()
         }
+        .formStyle(.grouped)
         .frame(minWidth: 500, minHeight: 300)
-        // System Settings can change the login item while TypeWhisper runs, including after
-        // "Open Login Items" while this page stays open.
         .onAppear { launchAtLogin.refreshStatus() }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             launchAtLogin.refreshStatus()
@@ -92,7 +139,6 @@ struct GeneralSettingsView: View {
             Text(String(localized: "The language change will take effect after restarting TypeWhisper."))
         }
     }
-
 }
 
 /// The Settings page a relaunch opens again, so a restart started from Settings
@@ -101,8 +147,19 @@ struct GeneralSettingsView: View {
 enum RelaunchSettingsPage: String, CaseIterable {
     /// Home shows whether a permission granted before the restart is in effect.
     case home
+    case dictation
+    case models
+    case hotkeys
+    case appearance
+    case history
+    case dictionary
+    case workflows
+    case recorder
+    case fileTranscription
     case general
     case integrations
+    case advanced
+    case about
 
     /// A launch long after the restart, for example after a crash, opens no window.
     static let maximumAge: TimeInterval = 60
@@ -110,8 +167,19 @@ enum RelaunchSettingsPage: String, CaseIterable {
     var tab: SettingsTab {
         switch self {
         case .home: .home
+        case .dictation: .dictation
+        case .models: .models
+        case .hotkeys: .hotkeys
+        case .appearance: .appearance
+        case .history: .history
+        case .dictionary: .dictionary
+        case .workflows: .workflows
+        case .recorder: .recorder
+        case .fileTranscription: .fileTranscription
         case .general: .general
         case .integrations: .integrations
+        case .advanced: .advanced
+        case .about: .about
         }
     }
 
@@ -150,15 +218,11 @@ enum ApplicationRelauncher {
             RelaunchSettingsPage.clear()
         }
         #if APPSTORE
-        // The new instance waits for this one to quit before it checks in, so
-        // waiting for the launch completion here would stall both until the
-        // single-instance timeout. Quit right after handing the launch over.
         AppStoreSingleInstance.markRelaunch()
         let terminate = DispatchWorkItem { NSApplication.shared.terminate(nil) }
         pendingTermination = terminate
         NSWorkspace.shared.openApplication(at: bundleURL, configuration: config) { _, error in
             guard error != nil else { return }
-            // Keep running if the new instance could not be launched.
             Task { @MainActor in
                 ApplicationRelauncher.pendingTermination?.cancel()
                 ApplicationRelauncher.pendingTermination = nil

@@ -3,29 +3,42 @@ import AppKit
 import TypeWhisperPluginSDK
 
 enum SettingsTab: Hashable {
-    case home, general, appearance, dictation, hotkeys, recorder, speakers
+    case home, general, appearance, dictation, models, hotkeys, recorder, speakers
     case dictationRecovery, fileTranscription, history, statistics, dictionary, snippets, workflows, profiles, prompts, premium, integrations, advanced, license, about
     case plugin(pluginId: String, itemId: String)
     case installedPlugin(pluginId: String)
 }
 
+private enum SidebarStatusDot {
+    case ready
+    case warning
+    case error
+
+    var color: Color {
+        switch self {
+        case .ready: .green
+        case .warning: .orange
+        case .error: .red
+        }
+    }
+}
+
 private struct SettingsDestination: Identifiable, Hashable {
     let tab: SettingsTab
     let title: String
+    let pageTitle: String
     let systemImage: String
+    let iconTone: StudioIconTone
     let badge: Int?
-    var iconURL: URL?
-    var darkIconURL: URL?
-    /// Set for a module's transcription engine, which draws its own logo.
-    var moduleEngineID: String?
-    var isDimmed = false
-    var hasUpdate = false
+    var statusDot: SidebarStatusDot?
+    var searchKeywords: [String] = []
 
     var id: SettingsTab { tab }
 }
 
 private struct SettingsDestinationSection: Identifiable {
     let id: String
+    let title: String?
     let destinations: [SettingsDestination]
 }
 
@@ -37,9 +50,11 @@ struct SettingsView: View {
     @ObservedObject private var homeViewModel = HomeViewModel.shared
     @ObservedObject private var settingsNavigation = SettingsNavigationCoordinator.shared
     @ObservedObject private var pluginManager = PluginManager.shared
+    @ObservedObject private var modelManager = ServiceContainer.shared.modelManagerService
+    @ObservedObject private var dictation = DictationViewModel.shared
 
     init() {
-        _selectedTab = State(initialValue: Self.initialScreenshotTab)
+        _selectedTab = State(initialValue: Self.canonicalSidebarTab(for: Self.initialScreenshotTab))
     }
 
     private static var initialScreenshotTab: SettingsTab {
@@ -64,7 +79,6 @@ struct SettingsView: View {
         case "snippets": return .snippets
         case "workflows": return .workflows
         case "premium": return .premium
-        // "plugins" moves on to the first installed plugin once the plugins are loaded.
         case "plugins", "integrations-available", "integrations-local": return .integrations
         case "advanced": return .advanced
         case "license": return .license
@@ -73,106 +87,291 @@ struct SettingsView: View {
         }
     }
 
-    private var destinations: [SettingsDestination] {
-        let builtInDestinations = [
-            SettingsDestination(tab: .home, title: String(localized: "Home"), systemImage: "house", badge: nil),
-            SettingsDestination(tab: .general, title: String(localized: "General"), systemImage: "gear", badge: nil),
-            SettingsDestination(tab: .appearance, title: String(localized: "Appearance"), systemImage: "circle.lefthalf.filled", badge: nil),
-            SettingsDestination(tab: .dictation, title: String(localized: "Dictation"), systemImage: "mic.fill", badge: nil),
-            SettingsDestination(tab: .hotkeys, title: String(localized: "Hotkeys"), systemImage: "keyboard", badge: nil),
-            SettingsDestination(
-                tab: .recorder,
-                title: String(localized: "settings.tab.recorder"),
-                systemImage: "waveform.circle",
-                badge: nil
-            ),
-            SettingsDestination(
-                tab: .dictationRecovery,
-                title: localizedAppText("Recovery", de: "Wiederherstellung"),
-                systemImage: "waveform",
-                badge: nil
-            ),
-            SettingsDestination(tab: .fileTranscription, title: String(localized: "File Transcription"), systemImage: "doc.text", badge: nil),
-            SettingsDestination(tab: .speakers, title: String(localized: "speakers.page.title"), systemImage: "person.wave.2", badge: nil),
-            SettingsDestination(tab: .history, title: String(localized: "History & Sync"), systemImage: "clock.arrow.circlepath", badge: nil),
-            SettingsDestination(
-                tab: .statistics,
-                title: String(localized: "Statistics"),
-                systemImage: "chart.bar.xaxis",
-                badge: nil
-            ),
-            SettingsDestination(tab: .dictionary, title: String(localized: "Dictionary"), systemImage: "book.closed", badge: nil),
-            SettingsDestination(tab: .snippets, title: String(localized: "Snippets"), systemImage: "text.badge.plus", badge: nil),
-            SettingsDestination(
-                tab: .workflows,
-                title: localizedAppText("Workflows", de: "Workflows"),
-                systemImage: "point.3.connected.trianglepath.dotted",
-                badge: nil
-            ),
-            SettingsDestination(
-                tab: .premium,
-                title: localizedAppText("Premium", de: "Premium"),
-                systemImage: "sparkles",
-                badge: nil
-            ),
-            SettingsDestination(
-                tab: .integrations,
-                title: localizedAppText("Discover plugins", de: "Plugins entdecken"),
-                systemImage: "puzzlepiece.extension",
-                badge: registryService.availableUpdatesCount > 0 ? registryService.availableUpdatesCount : nil
-            ),
-            SettingsDestination(tab: .advanced, title: String(localized: "Advanced"), systemImage: "gearshape.2", badge: nil),
-            SettingsDestination(tab: .license, title: String(localized: "License"), systemImage: "key", badge: nil),
-            SettingsDestination(tab: .about, title: String(localized: "About"), systemImage: "info.circle", badge: nil)
-        ].compactMap { $0 }
+    private static func canonicalSidebarTab(for tab: SettingsTab) -> SettingsTab {
+        switch tab {
+        case .statistics:
+            return .home
+        case .integrations, .installedPlugin:
+            return .models
+        case .dictationRecovery:
+            return .history
+        case .snippets:
+            return .dictionary
+        case .profiles, .prompts:
+            return .workflows
+        case .speakers:
+            return .fileTranscription
+        case .license, .premium:
+            return .about
+        default:
+            return tab
+        }
+    }
+
+    private var needsPermissions: Bool {
+#if APPSTORE
+        dictation.needsMicPermission || dictation.needsAccessibilityPermission
+            || dictation.needsInputMonitoringPermission
+#else
+        dictation.needsMicPermission || dictation.needsAccessibilityPermission
+#endif
+    }
+
+    private var installedPluginSearchTerms: [String] {
+        var terms: [String] = []
+        for plugin in pluginManager.loadedPlugins where plugin.id != SpeakerTranscriptCoordinator.bundledPluginID {
+            terms.append(plugin.manifest.name)
+            if let engine = plugin.instance as? any TranscriptionEnginePlugin {
+                terms.append(engine.providerDisplayName)
+                terms.append(contentsOf: engine.transcriptionModels.map(\.displayName))
+            }
+        }
+        return terms
+    }
+
+    private var destinationSections: [SettingsDestinationSection] {
+        let modelStatusDot: SidebarStatusDot = modelManager.isModelReady ? .ready : .warning
+
+        let overviewSection = SettingsDestinationSection(
+            id: "overview",
+            title: nil,
+            destinations: [
+                SettingsDestination(
+                    tab: .home,
+                    title: localizedAppText("Overview", de: "Übersicht", zh: "概览"),
+                    pageTitle: localizedAppText("Overview", de: "Übersicht", zh: "概览"),
+                    systemImage: "square.grid.2x2.fill",
+                    iconTone: .indigo,
+                    badge: nil,
+                    searchKeywords: [
+                        "Home", "Dashboard", "Statistics", "Stats", "Activity", "Words", "WPM",
+                        "概览", "主页", "首页", "仪表盘", "统计", "字数", "活动"
+                    ]
+                )
+            ]
+        )
+
+        let dictationSection = SettingsDestinationSection(
+            id: "dictation",
+            title: localizedAppText("Dictation", de: "Diktat", zh: "听写"),
+            destinations: [
+                SettingsDestination(
+                    tab: .dictation,
+                    title: localizedAppText("Dictation & Audio", de: "Diktat & Audio", zh: "听写与音频"),
+                    pageTitle: localizedAppText("Dictation & Audio", de: "Diktat & Audio", zh: "听写与音频"),
+                    systemImage: "mic.fill",
+                    iconTone: .coral,
+                    badge: nil,
+                    statusDot: needsPermissions ? .error : nil,
+                    searchKeywords: [
+                        "Dictation", "Language", "Spoken Language", "Microphone", "Mic", "Gain",
+                        "Audio Ducking", "Mute", "Volume", "Media Pause", "Sound", "Clipboard",
+                        "Formatting", "Punctuation", "Terminal", "Permissions", "Cancellation",
+                        "听写", "语音", "语言", "麦克风", "静音", "音频压低", "音量", "提示音", "剪贴板", "格式", "权限"
+                    ]
+                ),
+                SettingsDestination(
+                    tab: .models,
+                    title: localizedAppText("Models & Engines", de: "Modelle & Engines", zh: "模型与引擎"),
+                    pageTitle: localizedAppText("Models & Engines", de: "Modelle & Engines", zh: "模型与引擎"),
+                    systemImage: "cpu.fill",
+                    iconTone: .electricBlue,
+                    badge: registryService.availableUpdatesCount > 0 ? registryService.availableUpdatesCount : nil,
+                    statusDot: registryService.availableUpdatesCount > 0 ? nil : modelStatusDot,
+                    searchKeywords: [
+                        "Models", "Model", "Download", "Engine", "Engines", "Plugins", "Discover",
+                        "Local", "Cloud", "Whisper", "Parakeet", "Cohere", "Apple Speech", "Auto-unload",
+                        "模型", "下载模型", "引擎", "插件", "本地模型", "云端", "卸载"
+                    ] + installedPluginSearchTerms
+                ),
+                SettingsDestination(
+                    tab: .hotkeys,
+                    title: localizedAppText("Shortcuts", de: "Kurzbefehle", zh: "快捷键"),
+                    pageTitle: localizedAppText("Shortcuts", de: "Kurzbefehle", zh: "快捷键"),
+                    systemImage: "command",
+                    iconTone: .amber,
+                    badge: nil,
+                    searchKeywords: [
+                        "Hotkeys", "Shortcuts", "Keyboard", "Fn", "Push-to-Talk", "Hybrid", "Toggle", "Undo",
+                        "快捷键", "热键", "键盘", "按住说话"
+                    ]
+                ),
+                SettingsDestination(
+                    tab: .appearance,
+                    title: String(localized: "Appearance"),
+                    pageTitle: String(localized: "Appearance"),
+                    systemImage: "sparkles",
+                    iconTone: .cyan,
+                    badge: nil,
+                    searchKeywords: [
+                        "Appearance", "Indicator", "Capsule", "Overlay", "Notch", "Waveform", "Siri27", "Codex",
+                        "Glass", "Theme", "Menu Bar", "Dock", "Live Preview",
+                        "外观", "浮窗", "悬浮窗", "胶囊", "波形", "液态玻璃", "菜单栏", "程序坞"
+                    ]
+                )
+            ]
+        )
+
+        let workspaceSection = SettingsDestinationSection(
+            id: "workspace",
+            title: localizedAppText("Workspace", de: "Arbeitsbereich", zh: "工作区"),
+            destinations: [
+                SettingsDestination(
+                    tab: .history,
+                    title: localizedAppText("History & Recovery", de: "Verlauf & Rettung", zh: "历史与恢复"),
+                    pageTitle: localizedAppText("History & Recovery", de: "Verlauf & Rettung", zh: "历史与恢复"),
+                    systemImage: "clock.arrow.circlepath",
+                    iconTone: .cobalt,
+                    badge: dictationRecovery.recoveries.isEmpty ? nil : dictationRecovery.recoveries.count,
+                    searchKeywords: [
+                        "History", "Sync", "Recovery", "Audio", "Retention", "Inbox",
+                        "历史", "记录", "同步", "恢复", "录音恢复"
+                    ]
+                ),
+                SettingsDestination(
+                    tab: .dictionary,
+                    title: localizedAppText("Dictionary & Snippets", de: "Wörterbuch & Snippets", zh: "词库与片段"),
+                    pageTitle: localizedAppText("Dictionary & Snippets", de: "Wörterbuch & Snippets", zh: "词库与片段"),
+                    systemImage: "text.book.closed.fill",
+                    iconTone: .emerald,
+                    badge: nil,
+                    searchKeywords: [
+                        "Dictionary", "Vocabulary", "Terms", "Corrections", "Term Packs", "Snippets", "Expansion",
+                        "词典", "词库", "词汇", "纠错", "文本片段", "短语"
+                    ]
+                ),
+                SettingsDestination(
+                    tab: .workflows,
+                    title: localizedAppText("Workflows", de: "Workflows", zh: "工作流"),
+                    pageTitle: localizedAppText("Workflows", de: "Workflows", zh: "工作流"),
+                    systemImage: "point.3.connected.trianglepath.dotted",
+                    iconTone: .violet,
+                    badge: nil,
+                    searchKeywords: [
+                        "Workflows", "Prompts", "Profiles", "AI", "LLM", "Fallback", "Automation",
+                        "工作流", "提示词", "自动化", "AI"
+                    ]
+                )
+            ]
+        )
+
+        let captureSection = SettingsDestinationSection(
+            id: "capture",
+            title: localizedAppText("Capture", de: "Aufnahme", zh: "录音与文件"),
+            destinations: [
+                SettingsDestination(
+                    tab: .recorder,
+                    title: String(localized: "settings.tab.recorder"),
+                    pageTitle: String(localized: "settings.tab.recorder"),
+                    systemImage: "waveform.circle.fill",
+                    iconTone: .rose,
+                    badge: nil,
+                    searchKeywords: [
+                        "Recorder", "Audio Recorder", "Meetings", "Calendar", "System Audio",
+                        "录音", "录音机", "会议", "系统音频"
+                    ]
+                ),
+                SettingsDestination(
+                    tab: .fileTranscription,
+                    title: localizedAppText("Files & Speakers", de: "Dateien & Sprecher", zh: "文件与说话人"),
+                    pageTitle: localizedAppText("Files & Speakers", de: "Dateien & Sprecher", zh: "文件与说话人"),
+                    systemImage: "doc.text.fill",
+                    iconTone: .slate,
+                    badge: nil,
+                    searchKeywords: [
+                        "File Transcription", "Files", "Watch Folder", "Speakers", "Diarization", "Audio", "Video",
+                        "文件", "文件转录", "监控文件夹", "说话人", "声纹"
+                    ]
+                )
+            ]
+        )
+
+        let systemSection = SettingsDestinationSection(
+            id: "system",
+            title: localizedAppText("System", de: "System", zh: "系统"),
+            destinations: [
+                SettingsDestination(
+                    tab: .general,
+                    title: String(localized: "General"),
+                    pageTitle: String(localized: "General"),
+                    systemImage: "gearshape.fill",
+                    iconTone: .graphite,
+                    badge: nil,
+                    searchKeywords: [
+                        "General", "App Language", "Launch at Login", "Startup", "Updates", "API Keys", "iCloud",
+                        "通用", "应用语言", "开机启动", "更新"
+                    ]
+                ),
+                SettingsDestination(
+                    tab: .advanced,
+                    title: String(localized: "Advanced"),
+                    pageTitle: String(localized: "Advanced"),
+                    systemImage: "slider.horizontal.3",
+                    iconTone: .titanium,
+                    badge: nil,
+                    searchKeywords: [
+                        "Advanced", "Backup", "Restore", "Export", "Import", "Data", "Memory",
+                        "API Server", "CLI", "Raycast", "Browser Extension", "Diagnostics",
+                        "高级", "备份", "恢复", "导出", "数据", "记忆", "命令行", "浏览器扩展", "诊断"
+                    ]
+                ),
+                SettingsDestination(
+                    tab: .about,
+                    title: String(localized: "About"),
+                    pageTitle: String(localized: "About"),
+                    systemImage: "info.circle.fill",
+                    iconTone: .charcoal,
+                    badge: nil,
+                    searchKeywords: [
+                        "About", "Version", "Setup Wizard", "License", "Premium", "Supporter", "GPL",
+                        "关于", "版本", "向导", "许可", "会员"
+                    ]
+                )
+            ]
+        )
 
         let pluginDestinations = pluginManager.userInterfaceContributions.flatMap { contribution in
             contribution.settingsSidebarItems.map { item in
                 SettingsDestination(
                     tab: .plugin(pluginId: contribution.pluginId, itemId: item.id),
                     title: item.title,
+                    pageTitle: item.title,
                     systemImage: item.systemImageName,
-                    badge: nil
+                    iconTone: .electricBlue,
+                    badge: nil,
+                    searchKeywords: [item.title, contribution.pluginName]
                 )
             }
         }
 
-        let installedPluginDestinations = pluginManager.loadedPlugins
-            // Speaker detection is managed on the Speakers page, not as a plugin.
-            .filter { $0.id != SpeakerTranscriptCoordinator.bundledPluginID }
-            .sorted { lhs, rhs in
-                // Disabled plugins sink below the ones in use.
-                if lhs.isEnabled != rhs.isEnabled { return lhs.isEnabled }
-                return lhs.manifest.name.localizedCompare(rhs.manifest.name) == .orderedAscending
-            }
-            .map { plugin in
-                let registryPlugin = registryService.registry.first { $0.id == plugin.id }
-                return SettingsDestination(
-                    tab: .installedPlugin(pluginId: plugin.id),
-                    title: plugin.manifest.name,
-                    systemImage: registryPlugin?.iconSystemName
-                        ?? plugin.manifest.iconSystemName
-                        ?? "puzzlepiece.extension",
-                    badge: nil,
-                    iconURL: validatedHTTPSURL(registryPlugin?.iconURL)
-                        ?? validatedHTTPSURL(plugin.manifest.iconURL)
-                        ?? plugin.iconResourceURL,
-                    darkIconURL: validatedHTTPSURL(registryPlugin?.iconDarkURL)
-                        ?? validatedHTTPSURL(plugin.manifest.iconDarkURL),
-                    moduleEngineID: plugin.origin == .module ? plugin.id : nil,
-                    isDimmed: !plugin.isEnabled,
-                    hasUpdate: {
-                        if case .updateAvailable = registryService.installInfo(for: plugin.id) { return true }
-                        return false
-                    }()
-                )
-            }
+        var sections = [
+            overviewSection,
+            dictationSection,
+            workspaceSection,
+            captureSection,
+            systemSection
+        ]
 
-        return builtInDestinations + installedPluginDestinations + pluginDestinations
+        if !pluginDestinations.isEmpty {
+            sections.append(
+                SettingsDestinationSection(
+                    id: "extensions",
+                    title: localizedAppText("Extensions", de: "Erweiterungen", zh: "扩展"),
+                    destinations: pluginDestinations
+                )
+            )
+        }
+
+        return sections
     }
 
-    private var destinationSections: [SettingsDestinationSection] {
-        settingsDestinationSections(destinations)
+    private var currentPageTitle: String {
+        for section in destinationSections {
+            if let match = section.destinations.first(where: { $0.tab == selectedTab }) {
+                return match.pageTitle
+            }
+        }
+        return String(localized: "Settings")
     }
 
     var body: some View {
@@ -180,31 +379,33 @@ struct SettingsView: View {
             if #available(macOS 26, *) {
                 SettingsNativeSidebarShell(
                     selectedTab: $selectedTab,
+                    pageTitle: currentPageTitle,
                     sections: destinationSections,
                     detail: settingsDetail(for:)
                 )
             } else if #available(macOS 15, *) {
                 SettingsModernShell(
                     selectedTab: $selectedTab,
+                    pageTitle: currentPageTitle,
                     sections: destinationSections,
                     detail: { tab in AnyView(settingsDetail(for: tab)) }
                 )
             } else {
                 SettingsSidebarShell(
                     selectedTab: $selectedTab,
+                    pageTitle: currentPageTitle,
                     sections: destinationSections,
                     detail: settingsDetail(for:)
                 )
             }
         }
-        .frame(minWidth: 950, idealWidth: 1050, minHeight: 550, idealHeight: 600)
+        .frame(minWidth: 940, idealWidth: 1080, minHeight: 620, idealHeight: 720)
         .onAppear {
+            applyInitialScreenshotSubtabIfNeeded()
             navigateToFileTranscriptionIfNeeded()
             syncIndicatorPreview()
             selectScreenshotPluginPageIfNeeded()
         }
-        // The detail view's own onDisappear is not reliable inside the split
-        // view, so the selected tab drives the live indicator preview.
         .onChange(of: selectedTab) { _, _ in
             syncIndicatorPreview()
         }
@@ -216,7 +417,8 @@ struct SettingsView: View {
         }
         .onChange(of: homeViewModel.navigateToStatistics) { _, navigate in
             if navigate {
-                selectedTab = .statistics
+                settingsNavigation.overviewPart = .statistics
+                selectedTab = .home
                 homeViewModel.navigateToStatistics = false
             }
         }
@@ -226,13 +428,12 @@ struct SettingsView: View {
                 selectedTab = .workflows
                 WorkflowsNavigationCoordinator.shared.showMine()
             default:
-                selectedTab = Self.availableTab(request.tab)
+                selectedTab = Self.canonicalSidebarTab(for: request.tab)
             }
         }
         .onChange(of: pluginManager.loadedPlugins.map(\.id)) { _, pluginIds in
-            // An uninstalled plugin takes its sidebar entry with it.
-            if case .installedPlugin(let pluginId) = selectedTab, !pluginIds.contains(pluginId) {
-                selectedTab = .integrations
+            if let focused = settingsNavigation.focusedPluginId, !pluginIds.contains(focused) {
+                settingsNavigation.focusedPluginId = nil
             }
             selectScreenshotPluginPageIfNeeded()
         }
@@ -242,17 +443,39 @@ struct SettingsView: View {
         tab
     }
 
+    private func applyInitialScreenshotSubtabIfNeeded() {
+        guard AppConstants.isScreenshotAutomation else { return }
+        switch Self.initialScreenshotTab {
+        case .statistics:
+            settingsNavigation.overviewPart = .statistics
+        case .integrations:
+            settingsNavigation.modelsPart = .discover
+        case .dictationRecovery:
+            settingsNavigation.historyPart = .recovery
+        case .snippets:
+            settingsNavigation.vocabularyPart = .snippets
+        case .speakers:
+            settingsNavigation.filesPart = .speakers
+        case .license:
+            settingsNavigation.aboutPart = .license
+        case .premium:
+            settingsNavigation.aboutPart = .premium
+        default:
+            break
+        }
+    }
+
     private func selectScreenshotPluginPageIfNeeded() {
         guard AppConstants.isScreenshotAutomation,
               AppConstants.screenshotState == "plugins",
-              selectedTab == .integrations,
+              selectedTab == .models,
               let plugin = pluginManager.loadedPlugins
                 .filter({ $0.isEnabled && $0.supportsSettingsWindow })
                 .min(by: { $0.manifest.name.localizedCompare($1.manifest.name) == .orderedAscending }) else {
             return
         }
-        selectedTab = .installedPlugin(pluginId: plugin.id)
-        // Keep a text field of the plugin from showing a focus ring in the capture.
+        settingsNavigation.modelsPart = .installed
+        settingsNavigation.focusedPluginId = plugin.id
         DispatchQueue.main.async {
             NSApp.windows.forEach { $0.makeFirstResponder(nil) }
         }
@@ -268,22 +491,23 @@ struct SettingsView: View {
 
     private func navigateToFileTranscriptionIfNeeded() {
         if fileTranscription.showFilePickerFromMenu {
+            settingsNavigation.filesPart = .files
             selectedTab = .fileTranscription
         }
     }
 
     @ViewBuilder
     private func settingsDetail(for tab: SettingsTab) -> some View {
-        switch tab {
+        switch Self.canonicalSidebarTab(for: tab) {
         case .home:
             #if DEBUG
             if ["indicator", "indicator-model-menu"].contains(AppConstants.screenshotState) {
                 ScreenshotIndicatorShowcaseView()
             } else {
-                HomeSettingsView()
+                OverviewHubView()
             }
             #else
-            HomeSettingsView()
+            OverviewHubView()
             #endif
         case .general:
             GeneralSettingsView()
@@ -291,47 +515,24 @@ struct SettingsView: View {
             AppearanceSettingsView()
         case .dictation:
             RecordingSettingsView()
+        case .models:
+            ModelsAndEnginesView()
         case .hotkeys:
             HotkeySettingsView()
         case .recorder:
             AudioRecorderView(viewModel: AudioRecorderViewModel.shared)
-        case .dictationRecovery:
-            DictationRecoveryView()
         case .fileTranscription:
-            FileTranscriptionView()
-        case .speakers:
-            SpeakersView()
+            FilesHubView()
         case .history:
-            HistorySettingsView()
-        case .statistics:
-            StatisticsView()
+            HistoryHubView()
         case .dictionary:
-            DictionarySettingsView()
-        case .snippets:
-            SnippetsSettingsView()
+            VocabularyHubView()
         case .workflows:
             WorkflowsSettingsView()
-        case .profiles:
-            WorkflowsSettingsView()
-        case .prompts:
-            WorkflowsSettingsView()
-        case .premium:
-            PremiumSettingsView()
-        case .integrations:
-            PluginSettingsView()
         case .advanced:
             AdvancedSettingsView()
-        case .license:
-            #if APPSTORE
-            PremiumSettingsView()
-            #else
-            LicenseSettingsView()
-            #endif
         case .about:
-            AboutSettingsView()
-        case .installedPlugin(let pluginId):
-            PluginSettingsView(focusedPluginId: pluginId)
-                .id(pluginId)
+            AboutHubView()
         case .plugin(let pluginId, let itemId):
             if let view = pluginManager.settingsSidebarView(pluginId: pluginId, itemId: itemId) {
                 view
@@ -342,16 +543,176 @@ struct SettingsView: View {
                     description: Text(String(localized: "Enable the integration to open this page."))
                 )
             }
+        default:
+            OverviewHubView()
         }
     }
 }
 
-// Let SwiftUI own the sidebar, its toolbar and search placement on Liquid Glass
-// systems. Embedding our own split controller prevents the window from treating
-// the sidebar as part of its chrome and caused a scroll-pocket overlay on macOS 27.
+// MARK: - Unified Hub Wrappers
+
+private struct OverviewHubView: View {
+    @ObservedObject private var settingsNavigation = SettingsNavigationCoordinator.shared
+
+    var body: some View {
+        Group {
+            switch settingsNavigation.overviewPart {
+            case .overview:
+                HomeSettingsView()
+            case .statistics:
+                StatisticsView()
+            }
+        }
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                StudioToolbarSegmentedControl(
+                    selection: $settingsNavigation.overviewPart,
+                    options: [
+                        StudioSegmentOption(value: .overview, title: localizedAppText("Overview", de: "Übersicht", zh: "概览")),
+                        StudioSegmentOption(value: .statistics, title: String(localized: "Statistics"))
+                    ]
+                )
+            }
+        }
+    }
+}
+
+private struct HistoryHubView: View {
+    @ObservedObject private var settingsNavigation = SettingsNavigationCoordinator.shared
+
+    private var selectedSegment: Binding<Bool> {
+        Binding(
+            get: { settingsNavigation.historyPart == .recovery },
+            set: { isRecovery in
+                settingsNavigation.historyPart = isRecovery ? .recovery : .history
+            }
+        )
+    }
+
+    var body: some View {
+        Group {
+            if settingsNavigation.historyPart == .recovery {
+                DictationRecoveryView()
+            } else {
+                HistorySettingsView()
+            }
+        }
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                StudioToolbarSegmentedControl(
+                    selection: selectedSegment,
+                    options: [
+                        StudioSegmentOption(value: false, title: String(localized: "History & Sync")),
+                        StudioSegmentOption(value: true, title: localizedAppText("Recovery", de: "Wiederherstellung", zh: "录音恢复"))
+                    ]
+                )
+            }
+        }
+    }
+}
+
+private struct VocabularyHubView: View {
+    @ObservedObject private var settingsNavigation = SettingsNavigationCoordinator.shared
+
+    var body: some View {
+        Group {
+            switch settingsNavigation.vocabularyPart {
+            case .dictionary:
+                DictionarySettingsView()
+            case .snippets:
+                SnippetsSettingsView()
+            }
+        }
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                StudioToolbarSegmentedControl(
+                    selection: $settingsNavigation.vocabularyPart,
+                    options: [
+                        StudioSegmentOption(value: .dictionary, title: String(localized: "Dictionary")),
+                        StudioSegmentOption(value: .snippets, title: String(localized: "Snippets"))
+                    ]
+                )
+            }
+        }
+    }
+}
+
+private struct FilesHubView: View {
+    @ObservedObject private var settingsNavigation = SettingsNavigationCoordinator.shared
+
+    var body: some View {
+        Group {
+            switch settingsNavigation.filesPart {
+            case .files:
+                FileTranscriptionView()
+            case .speakers:
+                SpeakersView()
+            }
+        }
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                StudioToolbarSegmentedControl(
+                    selection: $settingsNavigation.filesPart,
+                    options: [
+                        StudioSegmentOption(value: .files, title: String(localized: "File Transcription")),
+                        StudioSegmentOption(value: .speakers, title: String(localized: "speakers.page.title"))
+                    ]
+                )
+            }
+        }
+    }
+}
+
+private struct AboutHubView: View {
+    @ObservedObject private var settingsNavigation = SettingsNavigationCoordinator.shared
+
+    var body: some View {
+        Group {
+            switch settingsNavigation.aboutPart {
+            case .about:
+                AboutSettingsView()
+            case .license:
+                #if APPSTORE
+                PremiumSettingsView()
+                #else
+                LicenseSettingsView()
+                #endif
+            case .premium:
+                PremiumSettingsView()
+            }
+        }
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                StudioToolbarSegmentedControl(
+                    selection: $settingsNavigation.aboutPart,
+                    options: aboutSegmentOptions
+                )
+            }
+        }
+    }
+
+    private var aboutSegmentOptions: [StudioSegmentOption<AboutSettingsPart>] {
+        #if APPSTORE
+        return [
+            StudioSegmentOption(value: .about, title: String(localized: "About")),
+            StudioSegmentOption(value: .premium, title: localizedAppText("Premium", de: "Premium", zh: "会员"))
+        ]
+        #else
+        return [
+            StudioSegmentOption(value: .about, title: String(localized: "About")),
+            StudioSegmentOption(value: .license, title: String(localized: "License")),
+            StudioSegmentOption(value: .premium, title: localizedAppText("Premium", de: "Premium", zh: "会员"))
+        ]
+        #endif
+    }
+}
+
+// MARK: - Sidebar Shells
+
 @available(macOS 26, *)
 private struct SettingsNativeSidebarShell<DetailContent: View>: View {
     @Binding var selectedTab: SettingsTab
+    let pageTitle: String
     let sections: [SettingsDestinationSection]
     let detail: (SettingsTab) -> DetailContent
 
@@ -364,16 +725,18 @@ private struct SettingsNativeSidebarShell<DetailContent: View>: View {
                 sidebarSearchText: sidebarSearchText,
                 sections: sections
             )
-            .navigationSplitViewColumnWidth(min: 240, ideal: 260, max: 320)
+            .navigationSplitViewColumnWidth(min: 230, ideal: 248, max: 290)
         } detail: {
             detail(selectedTab)
+                .environment(\.usesUnifiedSettingsToolbar, true)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .navigationTitle(pageTitle)
         }
         .navigationSplitViewStyle(.balanced)
         .searchable(
             text: $sidebarSearchText,
             placement: .sidebar,
-            prompt: localizedAppText("Search Settings", de: "Einstellungen durchsuchen")
+            prompt: localizedAppText("Search Settings", de: "Einstellungen durchsuchen", zh: "搜索设置")
         )
     }
 }
@@ -381,6 +744,7 @@ private struct SettingsNativeSidebarShell<DetailContent: View>: View {
 @available(macOS 15, *)
 private struct SettingsModernShell: View {
     @Binding var selectedTab: SettingsTab
+    let pageTitle: String
     let sections: [SettingsDestinationSection]
     let detail: (SettingsTab) -> AnyView
 
@@ -393,42 +757,31 @@ private struct SettingsModernShell: View {
             sidebarSearchText: $sidebarSearchText,
             sections: sections,
             isSidebarVisible: $isSidebarVisible,
-            detail: detail
+            detail: { tab in
+                AnyView(
+                    detail(tab)
+                        .environment(\.usesUnifiedSettingsToolbar, true)
+                )
+            }
         )
+        .navigationTitle(pageTitle)
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Button(action: { isSidebarVisible.toggle() }) {
                     Image(systemName: "sidebar.leading")
                 }
-                .help(localizedAppText("Toggle Sidebar", de: "Seitenleiste ein-/ausblenden"))
-                .accessibilityLabel(localizedAppText("Toggle Sidebar", de: "Seitenleiste ein-/ausblenden"))
+                .help(localizedAppText("Toggle Sidebar", de: "Seitenleiste ein-/ausblenden", zh: "切换侧边栏"))
+                .accessibilityLabel(localizedAppText("Toggle Sidebar", de: "Seitenleiste ein-/ausblenden", zh: "切换侧边栏"))
             }
         }
     }
 }
 
-// Bridges to a native AppKit NSSplitViewController rather than SwiftUI's
-// NavigationSplitView or a hand-rolled HStack. Three prior pure-SwiftUI attempts
-// each fixed one property at the cost of another:
-//   - NavigationSplitView: resize is fluid (native), but its built-in collapse
-//     animation reflows row labels frame-by-frame — a visible glitch on this
-//     macOS version.
-//   - Custom HStack + zero-duration toggle: fixed the glitch, but the divider
-//     and sidebar content could pop out of sync with each other.
-//   - Custom HStack + live @GestureState width: fixed the sync issue, but
-//     SwiftUI's List (backed by NSTableView) can't relayout at pointer-tracking
-//     speed, so rows visibly lag behind the resizing frame during a live drag.
-// NSSplitViewController is the actual mechanism Finder/Mail/Notes use for their
-// sidebars — it owns both resize and collapse natively, so neither is fighting
-// a SwiftUI layout pass, and VoiceOver/keyboard resize support comes for free.
 @available(macOS 15, *)
 @MainActor
 enum SettingsHostingControllerFactory {
     static func make<Content: View>(rootView: Content) -> NSHostingController<Content> {
         let hostingController = NSHostingController(rootView: rootView)
-        // NSSplitViewController owns the sidebar and detail sizes. Prevent
-        // SwiftUI from feeding content-size constraints back into AppKit while
-        // either hosted hierarchy is already updating its layout.
         hostingController.sizingOptions = []
         return hostingController
     }
@@ -454,8 +807,8 @@ private struct SettingsSplitView: NSViewControllerRepresentable {
             )
         )
         let sidebarItem = NSSplitViewItem(sidebarWithViewController: sidebarHostingController)
-        sidebarItem.minimumThickness = 240
-        sidebarItem.maximumThickness = 320
+        sidebarItem.minimumThickness = 230
+        sidebarItem.maximumThickness = 290
         sidebarItem.canCollapse = true
         sidebarItem.isCollapsed = !isSidebarVisible
 
@@ -474,12 +827,6 @@ private struct SettingsSplitView: NSViewControllerRepresentable {
         context.coordinator.sidebarHostingController = sidebarHostingController
         context.coordinator.detailHostingController = detailHostingController
         context.coordinator.isSidebarVisible = $isSidebarVisible
-        // The user can collapse the sidebar natively — dragging the divider past
-        // its minimum thickness, or double-clicking it — without going through
-        // our toolbar button at all. Without this observer, isSidebarVisible
-        // never learns about it, so the button's next click just re-asserts the
-        // (already collapsed) state as a no-op, requiring a second click to
-        // actually reopen it.
         context.coordinator.observeCollapseState(of: sidebarItem)
 
         return splitViewController
@@ -517,12 +864,6 @@ private struct SettingsSplitView: NSViewControllerRepresentable {
         var isSidebarVisible: Binding<Bool>?
         private var collapseObservation: NSKeyValueObservation?
 
-        // Captures the binding itself rather than `self` — `Coordinator` is a
-        // plain (non-Sendable) class, and KVO's changeHandler is `@Sendable`, so
-        // capturing `self` (even weakly) to reach `self.isSidebarVisible` trips
-        // Swift 6 strict concurrency checking. The binding's identity is stable
-        // for the representable's lifetime, so a snapshot at observation time
-        // stays valid.
         func observeCollapseState(of sidebarItem: NSSplitViewItem) {
             let isSidebarVisible = isSidebarVisible
             collapseObservation = sidebarItem.observe(\.isCollapsed, options: [.new]) { _, change in
@@ -566,8 +907,10 @@ private struct SettingsSidebarList: View {
             .map { section in
                 SettingsDestinationSection(
                     id: section.id,
+                    title: section.title,
                     destinations: section.destinations.filter { destination in
                         destination.title.localizedCaseInsensitiveContains(query)
+                            || destination.searchKeywords.contains { $0.localizedCaseInsensitiveContains(query) }
                     }
                 )
             }
@@ -578,29 +921,150 @@ private struct SettingsSidebarList: View {
         ScrollViewReader { proxy in
             List(selection: $selectedTab) {
                 ForEach(filteredSections) { section in
-                    Section {
-                        ForEach(section.destinations) { destination in
-                            SettingsSidebarRow(
-                                destination: destination,
-                                isSelected: destination.tab == selectedTab
-                            )
-                            .tag(destination.tab)
-                            .id(destination.tab)
+                    if let headerTitle = section.title {
+                        Section {
+                            ForEach(section.destinations) { destination in
+                                SettingsSidebarRow(
+                                    destination: destination,
+                                    isSelected: destination.tab == selectedTab
+                                )
+                                .tag(destination.tab)
+                                .id(destination.tab)
+                            }
+                        } header: {
+                            Text(headerTitle)
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                    } else {
+                        Section {
+                            ForEach(section.destinations) { destination in
+                                SettingsSidebarRow(
+                                    destination: destination,
+                                    isSelected: destination.tab == selectedTab
+                                )
+                                .tag(destination.tab)
+                                .id(destination.tab)
+                            }
                         }
                     }
                 }
             }
             .listStyle(.sidebar)
-            // A page opened from elsewhere (e.g. a freshly installed plugin) may sit
-            // below the visible rows.
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                SettingsSidebarModelFooter(selectedTab: $selectedTab)
+            }
             .onChange(of: selectedTab) { _, tab in
                 proxy.scrollTo(tab)
             }
         }
-        // Changing the section/row count via search filtering can leave stale,
-        // blank space behind from SwiftUI's incremental List diffing. Keying the
-        // List on the query forces a clean rebuild instead of a partial diff.
         .id(sidebarSearchText)
+    }
+}
+
+/// Persistent compact active-engine & shortcut pill pinned to the bottom of the sidebar.
+private struct SettingsSidebarModelFooter: View {
+    @Binding var selectedTab: SettingsTab
+    @ObservedObject private var modelManager = ServiceContainer.shared.modelManagerService
+    @ObservedObject private var dictation = DictationViewModel.shared
+    @ObservedObject private var pluginManager = PluginManager.shared
+    @State private var isHovered = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var activeEngineName: String {
+        modelManager.activeEngineName ?? localizedAppText("No Engine", de: "Keine Engine", zh: "未选择引擎")
+    }
+
+    private var activeModelLabel: String {
+        if let providerId = modelManager.selectedProviderId,
+           let engine = pluginManager.transcriptionEngine(for: providerId),
+           let selectedId = engine.selectedModelId,
+           let model = engine.transcriptionModels.first(where: { $0.id == selectedId }) {
+            return model.displayName
+        }
+        return modelManager.activeModelName ?? localizedAppText("Setup Required", de: "Einrichtung nötig", zh: "需要配置模型")
+    }
+
+    private var primaryShortcut: String {
+        let _ = dictation.hotkeyLabelsVersion
+        if let shortcut = DictationSettingsHandler.loadHotkeyLabels(for: .hybrid).first { return shortcut }
+        if let shortcut = DictationSettingsHandler.loadHotkeyLabels(for: .pushToTalk).first { return shortcut }
+        if let shortcut = DictationSettingsHandler.loadHotkeyLabels(for: .toggle).first { return shortcut }
+        return ""
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Divider()
+                .opacity(0.45)
+
+            Button {
+                if let providerId = modelManager.selectedProviderId,
+                   let plugin = pluginManager.installedTranscriptionPlugin(for: providerId) {
+                    SettingsNavigationCoordinator.shared.focusedPluginId = plugin.id
+                }
+                SettingsNavigationCoordinator.shared.modelsPart = .installed
+                selectedTab = .models
+            } label: {
+                HStack(spacing: 9) {
+                    if modelManager.isDictationModelLoading {
+                        ProgressView()
+                            .controlSize(.mini)
+                            .scaleEffect(0.75)
+                            .frame(width: 9, height: 9)
+                    } else {
+                        Circle()
+                            .fill(modelManager.isModelReady ? Color.green : Color.orange)
+                            .frame(width: 7.5, height: 7.5)
+                            .shadow(
+                                color: (modelManager.isModelReady ? Color.green : Color.orange).opacity(0.55),
+                                radius: 3
+                            )
+                    }
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(activeModelLabel)
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.primary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+
+                        Text(activeEngineName)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+
+                    Spacer(minLength: 4)
+
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(.tertiary)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 8)
+                .background {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(
+                            isHovered
+                                ? Color.primary.opacity(colorScheme == .dark ? 0.09 : 0.06)
+                                : Color.primary.opacity(colorScheme == .dark ? 0.045 : 0.03)
+                        )
+                }
+                .overlay {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Color.primary.opacity(colorScheme == .dark ? 0.09 : 0.07), lineWidth: 0.5)
+                }
+                .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .onHover { isHovered = $0 }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 10)
+            .help(localizedAppText("Manage Models & Engines", de: "Modelle & Engines verwalten", zh: "管理模型与引擎"))
+            .accessibilityLabel("\(activeModelLabel), \(activeEngineName)")
+        }
     }
 }
 
@@ -613,7 +1077,7 @@ private struct SettingsSidebarSearchField: View {
                 .foregroundStyle(.secondary)
                 .accessibilityHidden(true)
             TextField(
-                localizedAppText("Search Settings", de: "Einstellungen durchsuchen"),
+                localizedAppText("Search Settings", de: "Einstellungen durchsuchen", zh: "搜索设置"),
                 text: $text
             )
             .textFieldStyle(.plain)
@@ -624,8 +1088,8 @@ private struct SettingsSidebarSearchField: View {
                         .foregroundStyle(.secondary)
                 }
                 .buttonStyle(.plain)
-                .help(localizedAppText("Clear Search", de: "Suche löschen"))
-                .accessibilityLabel(localizedAppText("Clear Search", de: "Suche löschen"))
+                .help(localizedAppText("Clear Search", de: "Suche löschen", zh: "清除搜索"))
+                .accessibilityLabel(localizedAppText("Clear Search", de: "Suche löschen", zh: "清除搜索"))
             }
         }
         .padding(6)
@@ -637,100 +1101,9 @@ private struct SettingsSidebarSearchField: View {
     }
 }
 
-private func settingsDestination(_ destinations: [SettingsDestination], _ tab: SettingsTab) -> SettingsDestination {
-    destinations.first(where: { $0.tab == tab })!
-}
-
-private func settingsDestinationIfAvailable(_ destinations: [SettingsDestination], _ tab: SettingsTab) -> SettingsDestination? {
-    destinations.first(where: { $0.tab == tab })
-}
-
-private func settingsTitle(_ destinations: [SettingsDestination], _ tab: SettingsTab) -> String {
-    settingsDestination(destinations, tab).title
-}
-
-private func settingsSystemImage(_ destinations: [SettingsDestination], _ tab: SettingsTab) -> String {
-    settingsDestination(destinations, tab).systemImage
-}
-
-private func settingsBadge(_ destinations: [SettingsDestination], _ tab: SettingsTab) -> Int? {
-    settingsDestination(destinations, tab).badge
-}
-
-private func settingsDestinationSections(_ destinations: [SettingsDestination]) -> [SettingsDestinationSection] {
-    var coreDestinations = [
-        settingsDestination(destinations, .general),
-        settingsDestination(destinations, .appearance),
-        settingsDestination(destinations, .dictation)
-    ]
-    if let recoveryDestination = settingsDestinationIfAvailable(destinations, .dictationRecovery) {
-        coreDestinations.append(recoveryDestination)
-    }
-    coreDestinations.append(contentsOf: [
-        settingsDestination(destinations, .hotkeys),
-        settingsDestination(destinations, .fileTranscription),
-        settingsDestination(destinations, .recorder),
-        settingsDestination(destinations, .speakers)
-    ])
-
-    let workspaceDestinations = [
-        settingsDestination(destinations, .history),
-        settingsDestination(destinations, .statistics),
-        settingsDestination(destinations, .dictionary),
-        settingsDestination(destinations, .snippets),
-        settingsDestination(destinations, .workflows),
-        settingsDestination(destinations, .premium)
-    ]
-
-    let pluginDestinations = destinations.filter {
-        switch $0.tab {
-        case .plugin, .installedPlugin: return true
-        default: return false
-        }
-    }
-
-    let integrationDestinations = [settingsDestination(destinations, .integrations)] + pluginDestinations
-
-    #if APPSTORE
-    // Premium is bought on the Premium page, so there is no License page.
-    let systemDestinations = [
-        settingsDestination(destinations, .advanced),
-        settingsDestination(destinations, .about)
-    ]
-    #else
-    let systemDestinations = [
-        settingsDestination(destinations, .advanced),
-        settingsDestination(destinations, .license),
-        settingsDestination(destinations, .about)
-    ]
-    #endif
-
-    return [
-        SettingsDestinationSection(
-            id: "home",
-            destinations: [settingsDestination(destinations, .home)]
-        ),
-        SettingsDestinationSection(
-            id: "core",
-            destinations: coreDestinations
-        ),
-        SettingsDestinationSection(
-            id: "workspace",
-            destinations: workspaceDestinations
-        ),
-        SettingsDestinationSection(
-            id: "integrations",
-            destinations: integrationDestinations
-        ),
-        SettingsDestinationSection(
-            id: "system",
-            destinations: systemDestinations
-        )
-    ]
-}
-
 private struct SettingsSidebarShell<DetailContent: View>: View {
     @Binding var selectedTab: SettingsTab
+    let pageTitle: String
     let sections: [SettingsDestinationSection]
     let detail: (SettingsTab) -> DetailContent
 
@@ -751,17 +1124,17 @@ private struct SettingsSidebarShell<DetailContent: View>: View {
             }
 
             detail(selectedTab)
+                .environment(\.usesUnifiedSettingsToolbar, true)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-        // macOS 14 glitches when the default NavigationSplitView sidebar reveal animates.
-        // Use a custom zero-duration toggle instead.
+        .navigationTitle(pageTitle)
         .toolbar {
             ToolbarItem(placement: .navigation) {
                 Button(action: toggleSidebar) {
                     Image(systemName: "sidebar.leading")
                 }
-                .help(localizedAppText("Toggle Sidebar", de: "Seitenleiste ein-/ausblenden"))
-                .accessibilityLabel(localizedAppText("Toggle Sidebar", de: "Seitenleiste ein-/ausblenden"))
+                .help(localizedAppText("Toggle Sidebar", de: "Seitenleiste ein-/ausblenden", zh: "切换侧边栏"))
+                .accessibilityLabel(localizedAppText("Toggle Sidebar", de: "Seitenleiste ein-/ausblenden", zh: "切换侧边栏"))
             }
         }
     }
@@ -781,44 +1154,25 @@ private struct SettingsSidebarRow: View {
     let destination: SettingsDestination
     let isSelected: Bool
 
-    // Incremented each time this row becomes selected, to fire the icon bounce
-    // only when the tab is pressed (not when it is deselected).
-    @State private var bounceTrigger = 0
-    // The List applies its restored selection after the rows are created, so a
-    // freshly opened sidebar sees a false->true transition for the selected row.
-    // Gate the bounce on this flag so only genuine in-session selections animate.
-    @State private var hasAppeared = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
     var body: some View {
-        HStack(spacing: 10) {
-            if let moduleEngineIcon {
-                Label {
-                    Text(destination.title)
-                } icon: {
-                    moduleEngineIcon
-                        .frame(width: 18, height: 18)
-                        // Decorative next to the engine's name.
-                        .accessibilityHidden(true)
-                }
-            } else if destination.iconURL != nil {
-                Label {
-                    Text(destination.title)
-                } icon: {
-                    SettingsSidebarPluginIcon(destination: destination)
-                }
-            } else {
-                Label(destination.title, systemImage: destination.systemImage)
-                    .symbolEffect(.bounce, value: bounceTrigger)
-            }
+        HStack(spacing: 9) {
+            StudioSidebarIcon(
+                systemName: destination.systemImage,
+                tone: destination.iconTone,
+                size: 20
+            )
 
-            Spacer(minLength: 8)
+            Text(destination.title)
+                .font(.system(size: 13, weight: isSelected ? .medium : .regular))
+                .lineLimit(1)
+                .truncationMode(.tail)
 
-            if destination.hasUpdate {
-                Image(systemName: "arrow.down.circle.fill")
-                    .foregroundStyle(isSelected ? AnyShapeStyle(.primary) : AnyShapeStyle(.tint))
-                    .help(localizedAppText("Update available", de: "Update verfügbar", ja: "アップデートがあります"))
-                    // Read as the row's value instead.
+            Spacer(minLength: 6)
+
+            if let dot = destination.statusDot {
+                Circle()
+                    .fill(dot.color)
+                    .frame(width: 6.5, height: 6.5)
                     .accessibilityHidden(true)
             }
 
@@ -827,53 +1181,32 @@ private struct SettingsSidebarRow: View {
                     .accessibilityHidden(true)
             }
         }
-        .opacity(destination.isDimmed && !isSelected ? 0.5 : 1)
+        .padding(.vertical, 2)
         .contentShape(Rectangle())
-        // One text element per row, named by its title. The update badge and the
-        // dimmed look of a disabled plugin become its value. SwiftUI keeps the
-        // outline row itself unnamed; VoiceOver reads this element for the row.
         .accessibilityElement(children: .combine)
         .modifier(SettingsSidebarRowStatus(status: accessibilityStatus))
         .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .onChange(of: isSelected) { _, selected in
-            guard hasAppeared, selected, !reduceMotion else { return }
-            bounceTrigger += 1
-        }
-        .onAppear {
-            DispatchQueue.main.async { hasAppeared = true }
-        }
-    }
-
-    /// The logo a module's engine draws, or nil for the generic icon.
-    private var moduleEngineIcon: AnyView? {
-        guard let id = destination.moduleEngineID else { return nil }
-        return PluginManager.shared.loadedPlugins.first { $0.id == id }?.moduleEngineAdapter?.makeIcon()
     }
 
     private var accessibilityStatus: String {
         var parts: [String] = []
-        if destination.isDimmed {
-            parts.append(localizedAppText("Disabled", de: "Deaktiviert", ja: "無効", zh: "已停用"))
-        }
-        if destination.hasUpdate {
-            parts.append(localizedAppText("Update available", de: "Update verfügbar", ja: "アップデートがあります", zh: "有可用更新"))
-        }
         if let badge = destination.badge {
             parts.append(localizedAppText(
-                "\(badge) updates",
-                de: "\(badge) Updates",
-                ja: "\(badge)件の更新",
-                zh: "\(badge) 个更新",
-                es: "\(badge) actualizaciones",
-                ru: "Доступно обновлений: \(badge)"
+                "\(badge) items",
+                de: "\(badge) Einträge",
+                ja: "\(badge)件",
+                zh: "\(badge) 项"
             ))
+        }
+        if destination.statusDot == .warning {
+            parts.append(localizedAppText("Needs setup", de: "Einrichtung nötig", zh: "需要配置"))
+        } else if destination.statusDot == .error {
+            parts.append(localizedAppText("Attention required", de: "Aktion erforderlich", zh: "需要授权"))
         }
         return parts.joined(separator: ", ")
     }
 }
 
-/// Sets the row's status as its value only when there is one. An empty value
-/// would replace the title, which UI scripting reads as the row text.
 private struct SettingsSidebarRowStatus: ViewModifier {
     let status: String
 
@@ -883,52 +1216,6 @@ private struct SettingsSidebarRowStatus: ViewModifier {
             content
         } else {
             content.accessibilityValue(status)
-        }
-    }
-}
-
-/// The plugin's own logo, so installed plugins are recognizable in the sidebar.
-private struct SettingsSidebarPluginIcon: View {
-    let destination: SettingsDestination
-
-    @Environment(\.colorScheme) private var colorScheme
-    @State private var image: NSImage?
-
-    private static let cache = NSCache<NSURL, NSImage>()
-
-    private var resolvedURL: URL? {
-        colorScheme == .dark ? destination.darkIconURL ?? destination.iconURL : destination.iconURL
-    }
-
-    var body: some View {
-        Group {
-            if let image {
-                Image(nsImage: image)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 18, height: 18)
-            } else {
-                Image(systemName: destination.systemImage)
-            }
-        }
-        // Decorative next to the plugin name.
-        .accessibilityHidden(true)
-        .task(id: resolvedURL) {
-            guard let resolvedURL else {
-                image = nil
-                return
-            }
-            if let cached = Self.cache.object(forKey: resolvedURL as NSURL) {
-                image = cached
-                return
-            }
-
-            var request = URLRequest(url: resolvedURL)
-            request.timeoutInterval = 15
-            let data = try? await URLSession.shared.data(for: request).0
-            guard !Task.isCancelled, let loaded = data.flatMap(NSImage.init(data:)) else { return }
-            Self.cache.setObject(loaded, forKey: resolvedURL as NSURL)
-            image = loaded
         }
     }
 }
@@ -947,12 +1234,17 @@ private struct SettingsSidebarBadge: View {
     }
 }
 
+// MARK: - Dictation & Audio Settings
+
 struct RecordingSettingsView: View {
     @ObservedObject private var dictation = DictationViewModel.shared
     @ObservedObject private var settings = SettingsViewModel.shared
     @ObservedObject private var audioDevice = ServiceContainer.shared.audioDeviceService
     @ObservedObject private var pluginManager = PluginManager.shared
     @ObservedObject private var modelManager = ServiceContainer.shared.modelManagerService
+    @ObservedObject private var workflowService = ServiceContainer.shared.workflowService
+    @ObservedObject private var speechFeedbackService = ServiceContainer.shared.speechFeedbackService
+    @ObservedObject private var settingsNavigation = SettingsNavigationCoordinator.shared
     @State private var customSounds: [String] = SoundChoice.installedCustomSounds()
     @State private var draggedInputDevicePriorityItem: AudioInputDevicePriorityItem?
     @AppStorage(UserDefaultsKeys.airPodsInstantStartEnabled) private var bluetoothInstantStartEnabled = false
@@ -987,8 +1279,6 @@ struct RecordingSettingsView: View {
             .unavailableReason
     }
 
-    /// The picker shows the engine dictation uses right now. While that is a
-    /// temporary fallback, this names the saved default engine (#1549).
     private var unavailableSavedEngineNotice: String? {
         guard let savedEngine = modelManager.unavailableSavedEngine else { return nil }
         return DefaultEngineChoice.unavailableSavedEngineNotice(
@@ -997,7 +1287,6 @@ struct RecordingSettingsView: View {
         )
     }
 
-    /// Also shown when no engine is left, so the saved choice is still named.
     @ViewBuilder
     private var unavailableSavedEngineLabel: some View {
         if let notice = unavailableSavedEngineNotice {
@@ -1116,8 +1405,6 @@ struct RecordingSettingsView: View {
         let deviceName = audioDevice.displayName(for: item)
 
         return HStack(spacing: 8) {
-            // The grip only hints at dragging; VoiceOver users reorder with the
-            // row's Move Up / Move Down actions.
             Image(systemName: "line.3.horizontal")
                 .foregroundStyle(.tertiary)
                 .font(.system(size: 11, weight: .semibold))
@@ -1221,207 +1508,253 @@ struct RecordingSettingsView: View {
         audioDevice.moveInputDevicePriorityItems(from: IndexSet(integer: index), to: index + 2)
     }
 
+    private func openActiveEngineModels() {
+        let pluginId = modelManager.selectedProviderId.flatMap {
+            pluginManager.installedTranscriptionPlugin(for: $0)?.id
+        }
+        settingsNavigation.openModels(focusedPluginId: pluginId)
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            SettingsPageHeader(String(localized: "Dictation"))
-            Divider()
+        Form {
+            switch settingsNavigation.dictationPart {
+            case .voiceAndMic:
+                voiceAndMicSections
+            case .soundAndMute:
+                soundAndMuteSections
+            case .formatting:
+                formattingAndInputSections
+            }
+        }
+        .formStyle(.grouped)
+        .frame(minWidth: 500, minHeight: 300)
+        .toolbar {
+            ToolbarItem(placement: .principal) {
+                StudioToolbarSegmentedControl(
+                    selection: $settingsNavigation.dictationPart,
+                    options: [
+                        StudioSegmentOption(value: .voiceAndMic, title: localizedAppText("Voice & Mic", de: "Sprache & Mikrofon", zh: "语音与麦克风")),
+                        StudioSegmentOption(value: .soundAndMute, title: localizedAppText("Sound & Mute", de: "Ton & Stumm", zh: "声音与静音")),
+                        StudioSegmentOption(value: .formatting, title: localizedAppText("Formatting", de: "Formatierung", zh: "文本与行为"))
+                    ]
+                )
+            }
+        }
+        .onAppear {
+            modelManager.restoreProviderSelection()
+            customSounds = SoundChoice.installedCustomSounds()
+        }
+    }
 
-            Form {
-                if needsPermissions {
-                    PermissionsBanner(dictation: dictation)
+    // MARK: - Voice & Mic Tab
+
+    @ViewBuilder
+    private var voiceAndMicSections: some View {
+        if needsPermissions {
+            PermissionsBanner(dictation: dictation)
+        }
+
+        Section {
+            let engines = pluginManager.transcriptionEngines
+            if engines.isEmpty {
+                HStack {
+                    Text(String(localized: "No transcription engines installed."))
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Button(localizedAppText("Browse Engines…", de: "Engines entdecken…", zh: "安装引擎…")) {
+                        settingsNavigation.navigate(to: .integrations)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
                 }
-
-                Section(String(localized: "Spoken Language")) {
-                LanguageSelectionEditor(
-                    selection: $settings.languageSelection,
-                    availableLanguages: settings.availableLanguages,
-                    hintBehavior: LanguageSelectionHintBehavior(engine: settings.activeTranscriptionEngine),
-                    autoDetectionBehavior: LanguageAutoDetectionBehavior(engine: settings.activeTranscriptionEngine)
+                unavailableSavedEngineLabel
+            } else {
+                Picker(String(localized: "Default Engine"), selection: Binding(
+                    get: { modelManager.selectedProviderId },
+                    set: { newValue in
+                        if let newValue { modelManager.selectProvider(newValue) }
+                    }
+                )) {
+                    Text(String(localized: "None")).tag(nil as String?)
+                    Divider()
+                    ForEach(engines, id: \.providerId) { engine in
+                        enginePickerLabel(for: engine)
+                            .tag(engine.providerId as String?)
+                            .disabled(!modelManager.canUseForTranscription(engine))
+                    }
+                }
+                .disabled(pluginManager.selectionPolicy.enforcesTranscription)
+                .managedLockAccessibilityHint(
+                    isLocked: pluginManager.selectionPolicy.enforcesTranscription,
+                    reason: pluginManager.enforcedTranscriptionResolution?.unavailableReason
                 )
 
-                Text(String(localized: "Controls push-to-talk dictation, workflows that inherit the global spoken language, and CLI/API defaults when they use app defaults. Recorder and Recovery have separate language settings."))
+                if let enforced = pluginManager.enforcedTranscriptionResolution {
+                    ManagedByOrganizationLabel(text: enforced.unavailableReason ?? String(localized: "Managed by your organization."))
+                }
+
+                unavailableSavedEngineLabel
+
+                if let notice = transcriptionAuthNotice(for: engines) {
+                    Label(notice, systemImage: "key")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                if let providerId = modelManager.selectedProviderId,
+                   let engine = pluginManager.transcriptionEngine(for: providerId),
+                   modelManager.canUseForTranscription(engine) {
+                    let models = engine.transcriptionModels
+                    if models.count > 1 {
+                        Picker(String(localized: "Model"), selection: Binding(
+                            get: { engine.selectedModelId },
+                            set: { if let id = $0 { modelManager.selectModel(id, of: providerId) } }
+                        )) {
+                            ForEach(models, id: \.id) { model in
+                                Text(model.displayName).tag(model.id as String?)
+                            }
+                        }
+                        .disabled(pluginManager.selectionPolicy.enforcesTranscription)
+                        .managedLockAccessibilityHint(
+                            isLocked: pluginManager.selectionPolicy.enforcesTranscription,
+                            reason: pluginManager.enforcedTranscriptionResolution?.unavailableReason
+                        )
+                    }
+                }
+
+                HStack(spacing: 10) {
+                    StudioStatusPill(
+                        text: modelManager.isModelReady
+                            ? localizedAppText("Model Ready", de: "Modell bereit", zh: "模型已就绪")
+                            : localizedAppText("Model Not Loaded", de: "Modell nicht geladen", zh: "模型未就绪"),
+                        style: modelManager.isModelReady ? .ready : .warning
+                    )
+
+                    Spacer()
+
+                    Button {
+                        openActiveEngineModels()
+                    } label: {
+                        Label(
+                            localizedAppText("Manage & Download Models…", de: "Modelle verwalten & laden…", zh: "管理与下载模型…"),
+                            systemImage: "arrow.down.circle"
+                        )
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+            }
+        } header: {
+            Text(localizedAppText("Speech Engine", de: "Sprach-Engine", zh: "语音引擎与模型"))
+        }
+
+        Section(String(localized: "Spoken Language")) {
+            LanguageSelectionEditor(
+                selection: $settings.languageSelection,
+                availableLanguages: settings.availableLanguages,
+                hintBehavior: LanguageSelectionHintBehavior(engine: settings.activeTranscriptionEngine),
+                autoDetectionBehavior: LanguageAutoDetectionBehavior(engine: settings.activeTranscriptionEngine)
+            )
+
+            Text(String(localized: "Controls push-to-talk dictation, workflows that inherit the global spoken language, and CLI/API defaults when they use app defaults. Recorder and Recovery have separate language settings."))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+
+        Section(String(localized: "Microphone")) {
+            Picker(String(localized: "Input Device"), selection: inputDeviceSelectionBinding) {
+                Text(String(localized: "System Default")).tag(nil as String?)
+                Divider()
+                ForEach(audioDevice.inputDevices) { device in
+                    Text(audioDevice.displayName(for: device)).tag(device.uid as String?)
+                }
+            }
+
+            microphonePriorityEditor
+
+            if usesBluetoothInput {
+                Toggle(
+                    String(localized: "Faster Bluetooth start"),
+                    isOn: $bluetoothInstantStartEnabled
+                )
+                .onChange(of: bluetoothInstantStartEnabled) { _, _ in
+                    audioRecordingService.handleBluetoothInstantStartPreferenceChange()
+                }
+
+                Text(String(localized: "Keeps the Bluetooth microphone active between dictations. Audio between dictations is discarded. This shows the orange microphone indicator, uses more battery, and keeps headset audio in call-quality mode."))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                Toggle(
+                    String(localized: "Start speaking right away"),
+                    isOn: $microphonePrerollEnabled
+                )
+                .onChange(of: microphonePrerollEnabled) { _, _ in
+                    audioRecordingService.handleMicrophonePrerollPreferenceChange()
+                }
+
+                Text(String(localized: "Keeps the microphone running between dictations and holds the last half second of audio in memory only, so your first words are not cut off. Nothing is saved, sent, or processed until you start dictating. The orange microphone indicator stays on while this is enabled."))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+
+                Text(String(localized: "On Macs where the built-in microphone needs voice processing, it cannot stay active between dictations. This setting has no effect there; choose another microphone to use it."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
-                Section(String(localized: "Engine")) {
-                let engines = pluginManager.transcriptionEngines
-                if engines.isEmpty {
-                    Text(String(localized: "No transcription engines installed. Install engines via Integrations."))
-                        .foregroundStyle(.secondary)
+            if let message = audioDevice.selectedDeviceStatusMessage {
+                Label(message, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange)
+                    .font(.caption)
+            }
 
-                    unavailableSavedEngineLabel
-                } else {
-                    // Shows the engine dictation uses right now, which can be a
-                    // temporary fallback; only a choice made here is saved (#1533).
-                    Picker(String(localized: "Default Engine"), selection: Binding(
-                        get: { modelManager.selectedProviderId },
-                        set: { newValue in
-                            if let newValue { modelManager.selectProvider(newValue) }
-                        }
-                    )) {
-                        Text(String(localized: "None")).tag(nil as String?)
-                        Divider()
-                        ForEach(engines, id: \.providerId) { engine in
-                            enginePickerLabel(for: engine)
-                                .tag(engine.providerId as String?)
-                                .disabled(!modelManager.canUseForTranscription(engine))
-                        }
-                    }
-                    .disabled(pluginManager.selectionPolicy.enforcesTranscription)
-                    .managedLockAccessibilityHint(
-                        isLocked: pluginManager.selectionPolicy.enforcesTranscription,
-                        reason: pluginManager.enforcedTranscriptionResolution?.unavailableReason
+            Picker(selection: $dictation.microphoneGainMode) {
+                ForEach(MicrophoneGainMode.allCases) { mode in
+                    Text(mode.title).tag(mode)
+                }
+            } label: {
+                SettingsInfoLabel(
+                    title: localizedAppText(
+                        "Microphone gain",
+                        de: "Mikrofonverstärkung",
+                        es: "Ganancia del micrófono",
+                        ru: "Усиление микрофона"
+                    ),
+                    info: localizedAppText(
+                        "Raises the microphone level before the level meter, the live preview and transcription. Automatic (Whisper Mode) lifts quiet speech on its own. Manual adds a fixed boost; a limiter keeps loud sounds from clipping. Louder settings also raise room noise. Use Test Microphone to check the level.",
+                        de: "Hebt den Mikrofonpegel vor Pegelanzeige, Live-Vorschau und Transkription an. Automatisch (Whisper-Modus) hebt leise Sprache selbstständig an. Manuell verstärkt um einen festen Wert; ein Limiter verhindert Übersteuerung bei lauten Geräuschen. Höhere Werte verstärken auch Umgebungsgeräusche. Mit „Mikrofon testen“ lässt sich der Pegel prüfen.",
+                        es: "Sube el nivel del micrófono antes del medidor de nivel, la vista previa en vivo y la transcripción. Automático (modo Whisper) sube la voz baja por sí solo. Manual aplica un aumento fijo; un limitador evita que los sonidos fuertes saturen. Los valores altos también suben el ruido de la sala. Usa Probar micrófono para comprobar el nivel.",
+                        ru: "Усиливает сигнал микрофона до того, как он попадёт на индикатор уровня, в предпросмотр и на расшифровку. В режиме «Авто (режим шёпота)» тихая речь усиливается автоматически. В ручном режиме усиление фиксированное, а ограничитель защищает громкие звуки от искажений. Чем выше усиление, тем заметнее фоновый шум. Чтобы проверить уровень сигнала, нажмите «Проверить микрофон»."
                     )
+                )
+            }
 
-                    if let enforced = pluginManager.enforcedTranscriptionResolution {
-                        ManagedByOrganizationLabel(text: enforced.unavailableReason ?? String(localized: "Managed by your organization."))
-                    }
+            if dictation.microphoneGainMode == .manual {
+                LabeledContent(localizedAppText("Boost", de: "Verstärkung", es: "Aumento", ru: "Усиление")) {
+                    HStack(spacing: 8) {
+                        Slider(
+                            value: $dictation.microphoneManualGainDB,
+                            in: MicrophoneGainSetting.manualGainRangeDB,
+                            step: 1
+                        )
+                        .accessibilityLabel(localizedAppText(
+                            "Microphone boost",
+                            de: "Mikrofonverstärkung",
+                            es: "Aumento del micrófono",
+                            ru: "Усиление микрофона"
+                        ))
+                        .accessibilityValue(MicrophoneGainSetting.formattedGainDB(dictation.microphoneManualGainDB))
 
-                    unavailableSavedEngineLabel
-
-                    if let notice = transcriptionAuthNotice(for: engines) {
-                        Label(notice, systemImage: "key")
-                            .font(.caption)
+                        Text(MicrophoneGainSetting.formattedGainDB(dictation.microphoneManualGainDB))
+                            .monospacedDigit()
                             .foregroundStyle(.secondary)
+                            .frame(minWidth: 48, alignment: .trailing)
+                            .accessibilityHidden(true)
                     }
-
-                    if let providerId = modelManager.selectedProviderId,
-                       let engine = pluginManager.transcriptionEngine(for: providerId),
-                       modelManager.canUseForTranscription(engine) {
-                        let models = engine.transcriptionModels
-                        if models.count > 1 {
-                            Picker(String(localized: "Model"), selection: Binding(
-                                get: { engine.selectedModelId },
-                                // Changing the model keeps the saved engine as it is.
-                                set: { if let id = $0 { modelManager.selectModel(id, of: providerId) } }
-                            )) {
-                                ForEach(models, id: \.id) { model in
-                                    Text(model.displayName).tag(model.id as String?)
-                                }
-                            }
-                            .disabled(pluginManager.selectionPolicy.enforcesTranscription)
-                            .managedLockAccessibilityHint(
-                                isLocked: pluginManager.selectionPolicy.enforcesTranscription,
-                                reason: pluginManager.enforcedTranscriptionResolution?.unavailableReason
-                            )
-                        }
-                    }
-
                 }
             }
 
-                Section(String(localized: "Microphone")) {
-                Picker(String(localized: "Input Device"), selection: inputDeviceSelectionBinding) {
-                    Text(String(localized: "System Default")).tag(nil as String?)
-                    Divider()
-                    ForEach(audioDevice.inputDevices) { device in
-                        Text(audioDevice.displayName(for: device)).tag(device.uid as String?)
-                    }
-                }
-
-                microphonePriorityEditor
-
-                if usesBluetoothInput {
-                    Toggle(
-                        String(localized: "Faster Bluetooth start"),
-                        isOn: $bluetoothInstantStartEnabled
-                    )
-                    .onChange(of: bluetoothInstantStartEnabled) { _, _ in
-                        audioRecordingService.handleBluetoothInstantStartPreferenceChange()
-                    }
-
-                    Text(String(localized: "Keeps the Bluetooth microphone active between dictations. Audio between dictations is discarded. This shows the orange microphone indicator, uses more battery, and keeps headset audio in call-quality mode."))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                } else {
-                    Toggle(
-                        String(localized: "Start speaking right away"),
-                        isOn: $microphonePrerollEnabled
-                    )
-                    .onChange(of: microphonePrerollEnabled) { _, _ in
-                        audioRecordingService.handleMicrophonePrerollPreferenceChange()
-                    }
-
-                    Text(String(localized: "Keeps the microphone running between dictations and holds the last half second of audio in memory only, so your first words are not cut off. Nothing is saved, sent, or processed until you start dictating. The orange microphone indicator stays on while this is enabled."))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-
-                    Text(String(localized: "On Macs where the built-in microphone needs voice processing, it cannot stay active between dictations. This setting has no effect there; choose another microphone to use it."))
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                if let message = audioDevice.selectedDeviceStatusMessage {
-                    Label(message, systemImage: "exclamationmark.triangle")
-                        .foregroundStyle(.orange)
-                        .font(.caption)
-                }
-
-                Picker(selection: $dictation.microphoneGainMode) {
-                    ForEach(MicrophoneGainMode.allCases) { mode in
-                        Text(mode.title).tag(mode)
-                    }
-                } label: {
-                    SettingsInfoLabel(
-                        title: localizedAppText(
-                            "Microphone gain",
-                            de: "Mikrofonverstärkung",
-                            es: "Ganancia del micrófono",
-                            ru: "Усиление микрофона"
-                        ),
-                        info: localizedAppText(
-                            "Raises the microphone level before the level meter, the live preview and transcription. Automatic (Whisper Mode) lifts quiet speech on its own. Manual adds a fixed boost; a limiter keeps loud sounds from clipping. Louder settings also raise room noise. Use Test Microphone to check the level.",
-                            de: "Hebt den Mikrofonpegel vor Pegelanzeige, Live-Vorschau und Transkription an. Automatisch (Whisper-Modus) hebt leise Sprache selbstständig an. Manuell verstärkt um einen festen Wert; ein Limiter verhindert Übersteuerung bei lauten Geräuschen. Höhere Werte verstärken auch Umgebungsgeräusche. Mit „Mikrofon testen“ lässt sich der Pegel prüfen.",
-                            es: "Sube el nivel del micrófono antes del medidor de nivel, la vista previa en vivo y la transcripción. Automático (modo Whisper) sube la voz baja por sí solo. Manual aplica un aumento fijo; un limitador evita que los sonidos fuertes saturen. Los valores altos también suben el ruido de la sala. Usa Probar micrófono para comprobar el nivel.",
-                            ru: "Усиливает сигнал микрофона до того, как он попадёт на индикатор уровня, в предпросмотр и на расшифровку. В режиме «Авто (режим шёпота)» тихая речь усиливается автоматически. В ручном режиме усиление фиксированное, а ограничитель защищает громкие звуки от искажений. Чем выше усиление, тем заметнее фоновый шум. Чтобы проверить уровень сигнала, нажмите «Проверить микрофон»."
-                        )
-                    )
-                }
-
-                if dictation.microphoneGainMode == .manual {
-                    LabeledContent(localizedAppText("Boost", de: "Verstärkung", es: "Aumento", ru: "Усиление")) {
-                        HStack(spacing: 8) {
-                            Slider(
-                                value: $dictation.microphoneManualGainDB,
-                                in: MicrophoneGainSetting.manualGainRangeDB,
-                                step: 1
-                            )
-                            .accessibilityLabel(localizedAppText(
-                                "Microphone boost",
-                                de: "Mikrofonverstärkung",
-                                es: "Aumento del micrófono",
-                                ru: "Усиление микрофона"
-                            ))
-                            .accessibilityValue(MicrophoneGainSetting.formattedGainDB(dictation.microphoneManualGainDB))
-
-                            Text(MicrophoneGainSetting.formattedGainDB(dictation.microphoneManualGainDB))
-                                .monospacedDigit()
-                                .foregroundStyle(.secondary)
-                                .frame(minWidth: 48, alignment: .trailing)
-                                .accessibilityHidden(true)
-                        }
-                    }
-                }
-
-                if audioDevice.isPreviewActive {
-                    HStack(spacing: 8) {
-                        Image(systemName: "mic.fill")
-                            .foregroundStyle(.secondary)
-                            .font(.caption)
-
-                        SiriWaveView(source: .input(audioDevice.previewAudioLevel))
-                            .frame(width: 64, height: 22)
-                            .padding(.horizontal, 4)
-                            .background(.black.opacity(0.8), in: Capsule())
-                    }
-                    .padding(.vertical, 4)
-                    .accessibilityElement(children: .ignore)
-                    .accessibilityLabel(SiriWaveView.levelAccessibilityLabel)
-                    .accessibilityValue(SiriWaveView.levelAccessibilityValue(audioDevice.previewAudioLevel))
-                    .accessibilityAddTraits([.isStaticText, .updatesFrequently])
-                }
-
+            HStack(spacing: 12) {
                 Button(audioDevice.isPreviewActive
                     ? String(localized: "Stop Preview")
                     : String(localized: "Test Microphone")
@@ -1434,146 +1767,61 @@ struct RecordingSettingsView: View {
                 }
                 .disabled(!audioDevice.isPreviewActive && dictation.needsMicPermission)
 
-                if let error = audioDevice.previewError {
-                    Label(error.localizedDescription, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.red)
-                        .font(.caption)
+                if audioDevice.isPreviewActive {
+                    HStack(spacing: 8) {
+                        SiriWaveView(source: .input(audioDevice.previewAudioLevel))
+                            .frame(width: 72, height: 22)
+                            .padding(.horizontal, 6)
+                            .background(.black.opacity(0.85), in: Capsule())
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(SiriWaveView.levelAccessibilityLabel)
+                    .accessibilityValue(SiriWaveView.levelAccessibilityValue(audioDevice.previewAudioLevel))
+                    .accessibilityAddTraits([.isStaticText, .updatesFrequently])
                 }
 
-                if let name = audioDevice.disconnectedDeviceName {
-                    Label(
-                        String(localized: "Microphone disconnected. Falling back to system default."),
-                        systemImage: "exclamationmark.triangle"
-                    )
-                    .foregroundStyle(.orange)
-                    .font(.caption)
-                    .onAppear {
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
-                            if audioDevice.disconnectedDeviceName == name {
-                                audioDevice.disconnectedDeviceName = nil
-                            }
-                        }
-                    }
-                }
+                Spacer()
             }
 
-                Section(String(localized: "Toggle Mode")) {
-                Toggle(
-                    String(localized: "Stop recording after silence"),
-                    isOn: $dictation.toggleSilenceStopEnabled
+            if let error = audioDevice.previewError {
+                Label(error.localizedDescription, systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.red)
+                    .font(.caption)
+            }
+
+            if let name = audioDevice.disconnectedDeviceName {
+                Label(
+                    String(localized: "Microphone disconnected. Falling back to system default."),
+                    systemImage: "exclamationmark.triangle"
                 )
-
-                if dictation.toggleSilenceStopEnabled {
-                    SilenceDurationField(duration: $dictation.toggleSilenceStopDuration)
-                }
-
-                Text(String(localized: "Ends a toggle dictation once you stay silent for the chosen duration, then transcribes and inserts it as usual. The indicator counts down before it stops; keep talking to continue recording. It never stops before you start speaking. Push-to-talk and holding the Hybrid shortcut are not affected."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-                Section(String(localized: "Sound")) {
-                Toggle(String(localized: "Play sound feedback"), isOn: $dictation.soundFeedbackEnabled)
-
-                if dictation.soundFeedbackEnabled {
-                    LabeledContent(String(localized: "Volume", comment: "Label of the sound cue volume slider in Settings › Sound.")) {
-                        HStack {
-                            Image(systemName: "speaker.fill")
-                                .foregroundStyle(.secondary)
-                                .accessibilityHidden(true)
-                            Slider(value: $dictation.soundFeedbackVolume, in: 0...1) { isEditing in
-                                // Letting go plays a cue at the new volume.
-                                if !isEditing {
-                                    soundService.play(.recordingStarted, enabled: true)
-                                }
-                            }
-                            .accessibilityLabel(String(
-                                localized: "Sound feedback volume",
-                                comment: "Accessibility label of the sound cue volume slider in Settings › Sound."
-                            ))
-                            .accessibilityValue(
-                                dictation.soundFeedbackVolume.formatted(.percent.precision(.fractionLength(0)))
-                            )
-                            Image(systemName: "speaker.wave.3.fill")
-                                .foregroundStyle(.secondary)
-                                .accessibilityHidden(true)
+                .foregroundStyle(.orange)
+                .font(.caption)
+                .onAppear {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+                        if audioDevice.disconnectedDeviceName == name {
+                            audioDevice.disconnectedDeviceName = nil
                         }
                     }
-                    SoundEventPicker(event: .recordingStarted, soundService: soundService, customSounds: $customSounds)
-                    SoundEventPicker(event: .transcriptionSuccess, soundService: soundService, customSounds: $customSounds)
-                    SoundEventPicker(event: .error, soundService: soundService, customSounds: $customSounds)
                 }
-
-                Text(String(localized: "Plays a sound when recording starts and when transcription completes."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
             }
+        }
+    }
 
-                Section(String(localized: "Clipboard")) {
-                Toggle(String(localized: "Preserve clipboard content"), isOn: $dictation.preserveClipboard)
+    // MARK: - Sound & Mute Tab
 
-                Text(String(localized: "Restores your clipboard after text insertion. Without this, your clipboard contains the transcribed text after dictation."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
+    @ViewBuilder
+    private var soundAndMuteSections: some View {
+        Section(String(localized: "Audio Ducking")) {
+            Toggle(String(localized: "Reduce system volume during recording"), isOn: $dictation.audioDuckingEnabled)
 
-                TerminalAppsSettingsSection()
-
-                Section(String(localized: "Output Formatting")) {
-                Toggle(String(localized: "App-aware formatting"), isOn: Binding(
-                    get: { UserDefaults.standard.bool(forKey: UserDefaultsKeys.appFormattingEnabled) },
-                    set: { UserDefaults.standard.set($0, forKey: UserDefaultsKeys.appFormattingEnabled) }
-                ))
-
-                Text(String(localized: "When enabled, TypeWhisper uses target-app rules and available cursor context for smarter insertion. Workflow output format settings still choose the inserted format for each workflow."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                Toggle(String(localized: "Normalize spoken numbers to digits"), isOn: $numberNormalizationEnabled)
-
-                Picker(String(localized: "Convert numbers to digits"), selection: $numberNormalizationMinimumValue) {
-                    Text(String(localized: "Always")).tag(0)
-                    Text(String(localized: "10 and above")).tag(10)
-                    Text(String(localized: "100 and above")).tag(100)
-                }
-                .disabled(!numberNormalizationEnabled)
-
-                Text(String(localized: "Smaller numbers stay as spoken words. Decimals and digit sequences still convert to digits. Existing digits stay unchanged."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                Toggle(String(localized: "Strip final period from standalone values"), isOn: Binding(
-                    get: { UserDefaults.standard.bool(forKey: UserDefaultsKeys.stripFinalPeriodFromStandaloneValuesEnabled) },
-                    set: { UserDefaults.standard.set($0, forKey: UserDefaultsKeys.stripFinalPeriodFromStandaloneValuesEnabled) }
-                ))
-
-                Text(String(localized: "Removes a model-added period when a dictated email address, URL, number, or version string is inserted on its own, keeping the value usable in form fields. Abbreviations, dates, and sentences are left alone."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                Toggle(String(localized: "Remove comma between greeting and name"), isOn: $greetingCommaRemovalEnabled)
-
-                Text(String(localized: "Writes “Hi, Anna” as “Hi Anna” when a dictated line starts with an English or German greeting and a name. Sentences such as “Hi, how are you” keep their comma."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                Toggle(String(localized: "Put greeting and sign-off on their own lines"), isOn: $greetingLineBreaksEnabled)
-
-                Text(String(localized: "Lays out a dictated message like an email: “Hi Anna,” gets its own line with a blank line after it, and “Best regards, Paul” ends the message on two lines. Works in English, German, Spanish, French and Italian. Chats, terminals and code editors keep the text as dictated."))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-            }
-
-                Section(String(localized: "Audio Ducking")) {
-                Toggle(String(localized: "Reduce system volume during recording"), isOn: $dictation.audioDuckingEnabled)
-
-                if dictation.audioDuckingEnabled {
-                    HStack {
+            if dictation.audioDuckingEnabled {
+                LabeledContent {
+                    HStack(spacing: 10) {
                         Image(systemName: "speaker.slash")
                             .foregroundStyle(.secondary)
                             .accessibilityHidden(true)
                         Slider(value: $dictation.audioDuckingLevel, in: 0...0.5, step: 0.05)
+                            .frame(maxWidth: 220)
                             .accessibilityLabel(localizedAppText(
                                 "Volume during recording",
                                 de: "Lautstärke während der Aufnahme",
@@ -1586,101 +1834,288 @@ struct RecordingSettingsView: View {
                         Image(systemName: "speaker.wave.2")
                             .foregroundStyle(.secondary)
                             .accessibilityHidden(true)
-                    }
 
-                    Text(String(localized: "Percentage of your current volume to use during recording. 0% mutes completely."))
+                        Text(dictation.audioDuckingLevel == 0
+                            ? localizedAppText("Muted (0%)", de: "Stumm (0%)", zh: "完全静音 (0%)")
+                            : dictation.audioDuckingLevel.formatted(.percent.precision(.fractionLength(0))))
+                            .font(.caption.weight(.medium))
+                            .monospacedDigit()
+                            .foregroundStyle(dictation.audioDuckingLevel == 0 ? Color.accentColor : .secondary)
+                            .frame(minWidth: 74, alignment: .trailing)
+                    }
+                } label: {
+                    Text(localizedAppText("Recording volume", de: "Aufnahmelautstärke", zh: "录音时系统音量"))
+                }
+
+                HStack(spacing: 8) {
+                    Text(localizedAppText("Presets", de: "Vorlagen", zh: "快捷预设"))
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    Spacer()
+                    duckingPresetButton(
+                        title: localizedAppText("Mute (0%)", de: "Stumm (0%)", zh: "完全静音 0%"),
+                        value: 0.0
+                    )
+                    duckingPresetButton(title: "15%", value: 0.15)
+                    duckingPresetButton(title: "30%", value: 0.30)
                 }
-            }
 
-                Section(String(localized: "Media Pause")) {
-                Toggle(String(localized: "Pause media playback during recording"), isOn: $dictation.mediaPauseEnabled)
-
-                Text(String(localized: "Automatically pauses music and videos while recording and resumes when done. Uses macOS system media controls - may not work with all apps."))
+                Text(String(localized: "Percentage of your current volume to use during recording. 0% mutes completely."))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+        }
 
-                if needsPermissions {
-                    Section(String(localized: "Permissions")) {
-                    if dictation.needsMicPermission {
-                        HStack {
-                            Label(
-                                String(localized: "Microphone"),
-                                systemImage: "mic.slash"
-                            )
-                            .foregroundStyle(.orange)
+        Section(String(localized: "Media Pause")) {
+            Toggle(String(localized: "Pause media playback during recording"), isOn: $dictation.mediaPauseEnabled)
 
-                            Spacer()
+            Text(String(localized: "Automatically pauses music and videos while recording and resumes when done. Uses macOS system media controls - may not work with all apps."))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
 
-                            Button(String(localized: "Grant Access")) {
-                                dictation.requestMicPermission()
+        Section(String(localized: "Sound")) {
+            Toggle(String(localized: "Play sound feedback"), isOn: $dictation.soundFeedbackEnabled)
+
+            if dictation.soundFeedbackEnabled {
+                LabeledContent(String(localized: "Volume", comment: "Label of the sound cue volume slider in Settings › Sound.")) {
+                    HStack {
+                        Image(systemName: "speaker.fill")
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                        Slider(value: $dictation.soundFeedbackVolume, in: 0...1) { isEditing in
+                            if !isEditing {
+                                soundService.play(.recordingStarted, enabled: true)
                             }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
                         }
-                        .onAppear { dictation.requestMicPermissionIfUndetermined() }
-                    }
-
-#if APPSTORE
-                    if dictation.needsAccessibilityPermission {
-                        AppStorePermissionRow(
-                            dictation: dictation,
-                            kind: .accessibility,
-                            titleStyle: .short,
-                            labelColor: .orange
+                        .accessibilityLabel(String(
+                            localized: "Sound feedback volume",
+                            comment: "Accessibility label of the sound cue volume slider in Settings › Sound."
+                        ))
+                        .accessibilityValue(
+                            dictation.soundFeedbackVolume.formatted(.percent.precision(.fractionLength(0)))
                         )
-                    }
-
-                    if dictation.needsInputMonitoringPermission {
-                        AppStorePermissionRow(
-                            dictation: dictation,
-                            kind: .inputMonitoring,
-                            titleStyle: .short,
-                            labelColor: .orange
-                        )
-                    }
-#else
-                    if dictation.needsAccessibilityPermission {
-                        HStack {
-                            Label(
-                                AccessibilityPermissionPane.localizedName(),
-                                systemImage: "lock.shield"
-                            )
-                            .foregroundStyle(.orange)
-
-                            Spacer()
-
-                            Button(String(localized: "Grant Access")) {
-                                dictation.requestAccessibilityPermission()
-                            }
-                            .buttonStyle(.bordered)
-                            .controlSize(.small)
-                        }
-                    }
-#endif
+                        Image(systemName: "speaker.wave.3.fill")
+                            .foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
                     }
                 }
+                SoundEventPicker(event: .recordingStarted, soundService: soundService, customSounds: $customSounds)
+                SoundEventPicker(event: .transcriptionSuccess, soundService: soundService, customSounds: $customSounds)
+                SoundEventPicker(event: .error, soundService: soundService, customSounds: $customSounds)
             }
-            .formStyle(.grouped)
-            .padding(.horizontal, SettingsLayoutMetrics.pagePadding)
-            .padding(.bottom, SettingsLayoutMetrics.pagePadding)
-        }
-        .frame(minWidth: 500, minHeight: 300)
-        .onAppear {
-            modelManager.restoreProviderSelection()
-            customSounds = SoundChoice.installedCustomSounds()
+
+            Text(String(localized: "Plays a sound when recording starts and when transcription completes."))
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
     }
 
+    private func duckingPresetButton(title: String, value: Double) -> some View {
+        let isSelected = abs(dictation.audioDuckingLevel - value) < 0.01
+        return Button(title) {
+            dictation.audioDuckingLevel = value
+        }
+        .buttonStyle(.bordered)
+        .controlSize(.small)
+        .tint(isSelected ? .accentColor : nil)
+    }
+
+    // MARK: - Formatting & Behavior Tab
+
+    @ViewBuilder
+    private var formattingAndInputSections: some View {
+        Section(localizedAppText("Recording Behavior", de: "Aufnahmeverhalten", zh: "录音行为")) {
+            Toggle(
+                String(localized: "Stop recording after silence"),
+                isOn: $dictation.toggleSilenceStopEnabled
+            )
+
+            if dictation.toggleSilenceStopEnabled {
+                SilenceDurationField(duration: $dictation.toggleSilenceStopDuration)
+            }
+
+            Text(String(localized: "Ends a toggle dictation once you stay silent for the chosen duration, then transcribes and inserts it as usual. The indicator counts down before it stops; keep talking to continue recording. It never stops before you start speaking. Push-to-talk and holding the Hybrid shortcut are not affected."))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            Picker(selection: $dictation.cancellationBehavior) {
+                ForEach(CancellationBehavior.allCases, id: \.self) { behavior in
+                    Text(behavior.title).tag(behavior)
+                }
+            } label: {
+#if APPSTORE
+                SettingsInfoLabel(
+                    title: String(localized: "Cancellation behavior"),
+                    info: localizedAppText(
+                        "Double: press Esc twice to cancel. Single: press Esc once. Both show a cancellation banner for 1.5 seconds. Instant: press Esc once without a banner. Disabled: Esc never cancels. Applies to recording and processing. Esc always reaches the active app as well. In other apps, it needs Input Monitoring.",
+                        de: "Doppelt: Esc zweimal drücken, um abzubrechen. Einfach: Esc einmal drücken. Beide zeigen 1,5 Sekunden lang einen Abbruch-Hinweis. Sofort: Esc einmal drücken, ohne Hinweis. Deaktiviert: Esc bricht nie ab. Gilt für Aufnahme und Verarbeitung. Esc erreicht immer auch die aktive App. In anderen Apps ist dafür Eingabeüberwachung nötig."
+                    )
+                )
+#else
+                SettingsInfoLabel(
+                    title: String(localized: "Cancellation behavior"),
+                    info: String(localized: "Double: press Esc twice to cancel. Single: press Esc once. Both show a cancellation banner for 1.5 seconds. Instant: press Esc once without a banner. Disabled: Esc never cancels and passes through to the app. Applies to recording and processing.")
+                )
+#endif
+            }
+
+            Toggle(isOn: $dictation.transcribeShortQuietClipsAggressively) {
+                SettingsInfoLabel(
+                    title: String(localized: "Transcribe short / quiet clips more aggressively"),
+                    info: String(localized: "Still discards accidental ultra-short taps, but keeps more very short or quiet recordings instead of classifying them as no speech.")
+                )
+            }
+
+#if !APPSTORE
+            Toggle(isOn: $dictation.liveFieldTranscriptEnabled) {
+                SettingsInfoLabel(
+                    title: String(localized: "Show live transcript in the active text field"),
+                    info: String(localized: "Works in standard macOS text fields, such as in Notes and TextEdit. Text fields on web pages, Microsoft Office, Electron apps and terminals ignore live updates and receive the transcript when you stop. When TypeWhisper can read the field focused at the start of the recording, that field stays the final insertion target, also in apps that require paste. Otherwise, the transcript goes to the field focused when you stop. If the start field can no longer be restored safely, the final transcript remains in Recent Transcriptions.")
+                )
+            }
+#endif
+
+            LabeledContent {
+                HStack(spacing: 8) {
+                    if workflowService.shortTranscriptionMinimumWords > 0 {
+                        Text(localizedAppText("under", de: "unter"))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                    }
+
+                    TextField(
+                        "",
+                        value: $workflowService.shortTranscriptionMinimumWords,
+                        format: .number
+                    )
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 44)
+                    .multilineTextAlignment(.trailing)
+                    .accessibilityLabel(localizedAppText("Minimum words", de: "Mindestanzahl Wörter"))
+
+                    Text(workflowService.shortTranscriptionMinimumWords == 0
+                         ? localizedAppText("Off", de: "Aus")
+                         : localizedAppText("words", de: "Wörtern"))
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
+                .fixedSize(horizontal: true, vertical: false)
+            } label: {
+                SettingsInfoLabel(
+                    title: localizedAppText(
+                        "Skip AI post-processing",
+                        de: "KI-Nachbearbeitung überspringen"
+                    ),
+                    info: localizedAppText(
+                        "For short dictations, the matched workflow still controls output and actions, but the AI enhancement step is skipped. Values are limited to 0-50 words; 0 disables the skip.",
+                        de: "Bei kurzen Diktaten steuert der erkannte Workflow weiterhin Ausgabe und Aktionen, aber die KI-Nachbearbeitung wird übersprungen. Werte sind auf 0-50 Wörter begrenzt; 0 deaktiviert das Überspringen."
+                    )
+                )
+            }
+
+            if speechFeedbackService.hasAvailableProviders {
+                Toggle(isOn: $dictation.spokenFeedbackEnabled) {
+                    SettingsInfoLabel(
+                        title: String(localized: "Spoken feedback"),
+                        info: String(localized: "Reads back the final transcribed text after each dictation using the selected speech provider. Recording, error, and prompt announcements are only spoken through VoiceOver accessibility announcements.")
+                    )
+                }
+
+                if dictation.spokenFeedbackEnabled {
+                    let providerSelection = Binding(
+                        get: { speechFeedbackService.effectiveProviderId ?? speechFeedbackService.selectedProviderId },
+                        set: { speechFeedbackService.selectedProviderId = $0 }
+                    )
+
+                    Picker(String(localized: "Speech Provider"), selection: providerSelection) {
+                        ForEach(speechFeedbackService.availableProviders, id: \.id) { provider in
+                            Text(provider.displayName).tag(provider.id)
+                        }
+                    }
+
+                    if let summary = speechFeedbackService.currentSettingsSummary {
+                        Text(summary)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+
+                    if let activeProviderId = speechFeedbackService.effectiveProviderId,
+                       let plugin = pluginManager.loadedTTSPlugin(for: activeProviderId),
+                       plugin.instance.settingsView != nil {
+                        Button(String(localized: "Configure Voice & Speed…")) {
+                            SettingsNavigationCoordinator.shared.navigate(
+                                to: .installedPlugin(pluginId: plugin.id)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        Section(String(localized: "Output Formatting")) {
+            Toggle(String(localized: "App-aware formatting"), isOn: Binding(
+                get: { UserDefaults.standard.bool(forKey: UserDefaultsKeys.appFormattingEnabled) },
+                set: { UserDefaults.standard.set($0, forKey: UserDefaultsKeys.appFormattingEnabled) }
+            ))
+
+            Text(String(localized: "When enabled, TypeWhisper uses target-app rules and available cursor context for smarter insertion. Workflow output format settings still choose the inserted format for each workflow."))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            Toggle(String(localized: "Normalize spoken numbers to digits"), isOn: $numberNormalizationEnabled)
+
+            Picker(String(localized: "Convert numbers to digits"), selection: $numberNormalizationMinimumValue) {
+                Text(String(localized: "Always")).tag(0)
+                Text(String(localized: "10 and above")).tag(10)
+                Text(String(localized: "100 and above")).tag(100)
+            }
+            .disabled(!numberNormalizationEnabled)
+
+            Text(String(localized: "Smaller numbers stay as spoken words. Decimals and digit sequences still convert to digits. Existing digits stay unchanged."))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            Toggle(String(localized: "Strip final period from standalone values"), isOn: Binding(
+                get: { UserDefaults.standard.bool(forKey: UserDefaultsKeys.stripFinalPeriodFromStandaloneValuesEnabled) },
+                set: { UserDefaults.standard.set($0, forKey: UserDefaultsKeys.stripFinalPeriodFromStandaloneValuesEnabled) }
+            ))
+
+            Text(String(localized: "Removes a model-added period when a dictated email address, URL, number, or version string is inserted on its own, keeping the value usable in form fields. Abbreviations, dates, and sentences are left alone."))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            Toggle(String(localized: "Remove comma between greeting and name"), isOn: $greetingCommaRemovalEnabled)
+
+            Text(String(localized: "Writes “Hi, Anna” as “Hi Anna” when a dictated line starts with an English or German greeting and a name. Sentences such as “Hi, how are you” keep their comma."))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            Toggle(String(localized: "Put greeting and sign-off on their own lines"), isOn: $greetingLineBreaksEnabled)
+
+            Text(String(localized: "Lays out a dictated message like an email: “Hi Anna,” gets its own line with a blank line after it, and “Best regards, Paul” ends the message on two lines. Works in English, German, Spanish, French and Italian. Chats, terminals and code editors keep the text as dictated."))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+
+        SpokenPunctuationSettingsSection()
+
+        Section(String(localized: "Clipboard")) {
+            Toggle(String(localized: "Preserve clipboard content"), isOn: $dictation.preserveClipboard)
+
+            Text(String(localized: "Restores your clipboard after text insertion. Without this, your clipboard contains the transcribed text after dictation."))
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+
+        TerminalAppsSettingsSection()
+    }
 }
 
 // MARK: - Terminal Apps
 
-/// Terminals the user adds to the built-in ones (#1974). TypeWhisper pastes into them instead of
-/// writing through accessibility, and an unchanged window after the paste does not count as a
-/// missed text field. The list lives in UserDefaults, so a restored backup shows up here too.
 private struct TerminalAppsSettingsSection: View {
     @ObservedObject private var installedAppsViewModel = ServiceContainer.shared.installedAppsViewModel
     @State private var bundleIdentifiers = TerminalAppsSettingsSection.savedBundleIdentifiers()
@@ -1718,8 +2153,6 @@ private struct TerminalAppsSettingsSection: View {
         .onAppear {
             bundleIdentifiers = Self.savedBundleIdentifiers()
         }
-        // A backup restored while this page stays open changes the saved list; editing a stale
-        // copy would drop the restored terminals.
         .onReceive(NotificationCenter.default.publisher(for: UserDefaults.didChangeNotification)) { _ in
             let saved = Self.savedBundleIdentifiers()
             if saved != bundleIdentifiers { bundleIdentifiers = saved }
@@ -1744,9 +2177,6 @@ private struct TerminalAppsSettingsSection: View {
 
 // MARK: - Silence Duration
 
-/// Seconds of silence that end a toggle dictation (#1023), typed as a number. The value
-/// applies on Return or when the field loses focus; anything outside 1 to 10 seconds is
-/// clamped, and text without a number restores the saved value.
 private struct SilenceDurationField: View {
     @Binding var duration: TimeInterval
     @State private var text = ""
@@ -1937,8 +2367,10 @@ private struct MicrophonePriorityDropDelegate: DropDelegate {
               let toIndex = audioDevice.inputDevicePriorityList.firstIndex(of: item) else { return }
 
         let destination = toIndex > fromIndex ? toIndex + 1 : toIndex
-        audioDevice.moveInputDevicePriorityItems(from: IndexSet(integer: fromIndex), to: destination)
+        audioDevice.moveInputDevicePriorityItems(from: IndexSet(integer: index(fromIndex)), to: destination)
     }
+
+    private func index(_ value: Int) -> Int { value }
 
     func performDrop(info: DropInfo) -> Bool {
         draggedItem = nil
@@ -1966,7 +2398,8 @@ struct PermissionsBanner: View {
                     Button(String(localized: "Grant Access")) {
                         dictation.requestMicPermission()
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.borderedProminent)
+                    .tint(.red)
                     .controlSize(.small)
                 }
                 .onAppear { dictation.requestMicPermissionIfUndetermined() }
@@ -1974,11 +2407,11 @@ struct PermissionsBanner: View {
 
 #if APPSTORE
             if dictation.needsAccessibilityPermission {
-                AppStorePermissionRow(dictation: dictation, kind: .accessibility, labelColor: .red)
+                AppStorePermissionRow(dictation: dictation, kind: .accessibility, titleStyle: .short, labelColor: .red)
             }
 
             if dictation.needsInputMonitoringPermission {
-                AppStorePermissionRow(dictation: dictation, kind: .inputMonitoring, labelColor: .red)
+                AppStorePermissionRow(dictation: dictation, kind: .inputMonitoring, titleStyle: .short, labelColor: .red)
             }
 #else
             if dictation.needsAccessibilityPermission {
@@ -1994,7 +2427,8 @@ struct PermissionsBanner: View {
                     Button(String(localized: "Grant Access")) {
                         dictation.requestAccessibilityPermission()
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(.borderedProminent)
+                    .tint(.red)
                     .controlSize(.small)
                 }
             }

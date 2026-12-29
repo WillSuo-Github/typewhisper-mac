@@ -6,7 +6,34 @@ struct SnippetsSettingsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SettingsPageHeader(String(localized: "Snippets")) {
+            if viewModel.snippets.isEmpty {
+                emptyState
+            } else {
+                HStack {
+                    Text(String(format: String(localized: "%d Snippets"), viewModel.snippets.count))
+                        .font(.caption.weight(.medium))
+                        .foregroundStyle(.secondary)
+
+                    Spacer()
+                }
+                .padding(.horizontal, SettingsLayoutMetrics.pagePadding)
+                .padding(.top, 14)
+                .padding(.bottom, 8)
+
+                ScrollView {
+                    LazyVStack(spacing: 10) {
+                        ForEach(viewModel.snippets) { snippet in
+                            SnippetCardView(snippet: snippet, viewModel: viewModel)
+                        }
+                    }
+                    .padding(.horizontal, SettingsLayoutMetrics.pagePadding)
+                    .padding(.bottom, SettingsLayoutMetrics.pagePadding)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .toolbar {
+            ToolbarItemGroup(placement: .primaryAction) {
                 Button(String(localized: "Import from Another App...")) {
                     isAppImportPresented = true
                 }
@@ -18,33 +45,7 @@ struct SnippetsSettingsView: View {
                 .help(String(localized: "Add new snippet"))
                 .accessibilityLabel(String(localized: "Add new snippet"))
             }
-            Divider()
-
-            if viewModel.snippets.isEmpty {
-                emptyState
-            } else {
-                HStack {
-                    Text(String(format: String(localized: "%d Snippets"), viewModel.snippets.count))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-
-                    Spacer()
-                }
-                .padding(.horizontal, SettingsLayoutMetrics.pagePadding)
-                .padding(.vertical, 10)
-
-                ScrollView {
-                    LazyVStack(spacing: SettingsLayoutMetrics.cardSpacing) {
-                        ForEach(viewModel.snippets) { snippet in
-                            SnippetCardView(snippet: snippet, viewModel: viewModel)
-                        }
-                    }
-                    .padding(.horizontal, SettingsLayoutMetrics.pagePadding)
-                    .padding(.bottom, SettingsLayoutMetrics.pagePadding)
-                }
-            }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .sheet(isPresented: $viewModel.isEditing) {
             SnippetEditorSheet(viewModel: viewModel)
         }
@@ -83,59 +84,44 @@ private struct SnippetCardView: View {
     @State private var isHovering = false
 
     var body: some View {
-        HStack(spacing: 10) {
-            Text(snippet.trigger)
-                .font(.system(.callout, design: .monospaced))
-                .fontWeight(.semibold)
-                .foregroundStyle(Color.accentColor)
-                .padding(.horizontal, 8)
-                .padding(.vertical, 4)
-                .background(Color.accentColor.opacity(0.12))
-                .clipShape(RoundedRectangle(cornerRadius: 5))
+        SettingsCard(hovered: isHovering) {
+            HStack(spacing: 12) {
+                StudioKeycap(label: snippet.trigger, compact: true)
 
-            Image(systemName: "arrow.right")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
+                Image(systemName: "arrow.right")
+                    .font(.caption2.weight(.semibold))
+                    .foregroundStyle(.tertiary)
 
-            Text(snippet.replacement)
-                .font(.callout)
-                .lineLimit(1)
-                .foregroundStyle(.primary)
+                Text(snippet.replacement)
+                    .font(.callout)
+                    .lineLimit(1)
+                    .foregroundStyle(.primary)
 
-            if snippet.caseSensitive {
-                Text("Aa")
-                    .font(.caption2)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 2)
-                    .background(Color.secondary.opacity(0.12))
-                    .foregroundStyle(.secondary)
-                    .clipShape(RoundedRectangle(cornerRadius: 3))
-                    .help(String(localized: "Case sensitive"))
-                    .accessibilityLabel(String(localized: "Case sensitive"))
+                if snippet.caseSensitive {
+                    Text("Aa")
+                        .font(.caption2.weight(.medium))
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 2)
+                        .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+                        .foregroundStyle(.secondary)
+                        .help(String(localized: "Case sensitive"))
+                        .accessibilityLabel(String(localized: "Case sensitive"))
+                }
+
+                Spacer()
+
+                Toggle("", isOn: Binding(
+                    get: { snippet.isEnabled },
+                    set: { _ in viewModel.toggleSnippet(snippet) }
+                ))
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .labelsHidden()
+                .accessibilityLabel(String(localized: "Enable \(snippet.trigger)"))
+                .onTapGesture {}
             }
-
-            Spacer()
-
-            Toggle("", isOn: Binding(
-                get: { snippet.isEnabled },
-                set: { _ in viewModel.toggleSnippet(snippet) }
-            ))
-            .toggleStyle(.switch)
-            .labelsHidden()
-            .accessibilityLabel(String(localized: "Enable \(snippet.trigger)"))
-            .onTapGesture {}
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 8)
-        .background(
-            RoundedRectangle(cornerRadius: SettingsLayoutMetrics.cardCornerRadius, style: .continuous)
-                .fill(Color(NSColor.controlBackgroundColor))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: SettingsLayoutMetrics.cardCornerRadius, style: .continuous)
-                .strokeBorder(isHovering ? Color.accentColor.opacity(0.3) : Color.primary.opacity(0.06), lineWidth: 1)
-        )
-        .contentShape(Rectangle())
+        .contentShape(RoundedRectangle(cornerRadius: SettingsLayoutMetrics.cardCornerRadius, style: .continuous))
         .onHover { hovering in
             isHovering = hovering
         }

@@ -194,9 +194,14 @@ struct HistoryView: View {
                 }
             }
             .listRowBackground(
-                viewModel.navigationSelection == .device(device.id)
-                    ? Color.accentColor.opacity(0.16)
-                    : Color.clear
+                Group {
+                    if viewModel.navigationSelection == .device(device.id) {
+                        RoundedRectangle(cornerRadius: 7, style: .continuous)
+                            .fill(Color.accentColor.opacity(0.18))
+                    } else {
+                        Color.clear
+                    }
+                }
             )
         }
     }
@@ -214,9 +219,14 @@ struct HistoryView: View {
         }
         .buttonStyle(.plain)
         .listRowBackground(
-            viewModel.navigationSelection == selection
-                ? Color.accentColor.opacity(0.16)
-                : Color.clear
+            Group {
+                if viewModel.navigationSelection == selection {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(Color.accentColor.opacity(0.18))
+                } else {
+                    Color.clear
+                }
+            }
         )
         // The selection is otherwise only shown by the row background.
         .accessibilityAddTraits(viewModel.navigationSelection == selection ? .isSelected : [])
