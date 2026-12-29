@@ -143,7 +143,8 @@ func liveCapsuleVoiceIntensity(
         }
         let rmsIntensity = CodexWaveMotion.intensity(rms: rms)
         let dbLevel = Double(meterLevel.isFinite ? meterLevel : 0)
-        let dbIntensity = dbLevel > 0.03 ? pow(min(1, (dbLevel - 0.03) / 0.97), 0.78) : 0
+        // Normal speaking on built-in/headset mics sits around meter 0.20–0.55 (-48 to -34 dB).
+        let dbIntensity = dbLevel > 0.025 ? pow(min(1, (dbLevel - 0.025) / 0.68), 0.72) : 0
         return (max(rmsIntensity, dbIntensity), rms, meterLevel)
     }
     guard meter.hasRecentSample else { return (0, 0, meterLevel) }

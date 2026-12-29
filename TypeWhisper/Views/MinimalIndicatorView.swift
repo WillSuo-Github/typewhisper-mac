@@ -67,8 +67,11 @@ private struct MinimalIndicatorPresentationView: View {
     }
 
     private var showsWaveform: Bool {
+        // Keep the user's waveform capsule continuous even while the local model
+        // finishes warming up in the background; never swap mid-dictation into a
+        // separate wide glass "Loading model..." pill.
         guard viewModel.notchIndicatorRightContent == .waveform,
-              !showsExpandedMessage, !presentation.isModelLoading else { return false }
+              !showsExpandedMessage else { return false }
         switch presentation.state {
         case .recording, .processing: return true
         case .inserting: return viewModel.notchIndicatorVisibility == .always
