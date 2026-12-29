@@ -343,6 +343,7 @@ final class DictationViewModel: ObservableObject {
     }
     /// Only the indicator's recording dot and waveform observe the input level, so a
     /// level update at about 30 Hz does not re-render every view of this view model.
+    var microphoneRMS: Float { audioRecordingService.rawAudioLevel }
     let indicatorLevelMeter = IndicatorLevelMeter()
     var audioLevel: Float {
         get { indicatorLevelMeter.level }

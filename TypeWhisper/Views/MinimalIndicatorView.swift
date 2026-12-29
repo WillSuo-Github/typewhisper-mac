@@ -43,6 +43,7 @@ private struct MinimalIndicatorPresentationView: View {
     @ObservedObject private var modelMenu = IndicatorModelMenuController.shared
     @ObservedObject private var countdownModel: CalendarMeetingCountdownModel
     @Environment(\.colorScheme) private var systemColorScheme
+    @AppStorage(UserDefaultsKeys.capsuleWaveformStyle) private var waveformStyle: CapsuleWaveformStyle = .siri27
     @State private var dotPulse = false
     @State private var revealScale: CGFloat = 1
 
@@ -65,7 +66,7 @@ private struct MinimalIndicatorPresentationView: View {
         countdownModel.presentation
     }
 
-    private var showsSiriWave: Bool {
+    private var showsWaveform: Bool {
         guard viewModel.notchIndicatorRightContent == .waveform,
               !showsExpandedMessage, !presentation.isModelLoading else { return false }
         switch presentation.state {
@@ -73,6 +74,8 @@ private struct MinimalIndicatorPresentationView: View {
         default: return false
         }
     }
+
+    private var showsCodex: Bool { showsWaveform && waveformStyle == .codex }
 
     private var recordingWidth: CGFloat {
         if presentation.isPreparingMicrophone {
@@ -165,7 +168,7 @@ private struct MinimalIndicatorPresentationView: View {
             return messageWidth
         }
 
-        if showsSiriWave { return SiriWaveView.capsuleWidth }
+        if showsWaveform { return showsCodex ? CodexWaveMotion.width : SiriWaveView.capsuleWidth }
 
         switch presentation.state {
         case .recording:
@@ -192,17 +195,17 @@ private struct MinimalIndicatorPresentationView: View {
             .scaleEffect(revealScale, anchor: isTop ? .top : .bottom)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: isTop ? .top : .bottom)
             .environment(\.colorScheme, viewModel.indicatorTheme.preferredColorScheme ?? systemColorScheme)
-            .animation(IndicatorMotion.expand, value: currentWidth)
+            .animation(showsCodex ? nil : IndicatorMotion.expand, value: currentWidth)
             .animation(.easeInOut(duration: 0.2), value: presentation.state)
             .animation(.easeInOut(duration: 1.0), value: dotPulse)
             .onAppear {
                 // The view joins an ongoing recording when its style becomes active
                 // mid-session; start what the change to .recording would have started.
-                guard presentation.state == .recording else { return }
+                guard presentation.state == .recording, !showsCodex else { return }
                 IndicatorMotion.startRecordingPulse($dotPulse)
             }
             .onChange(of: presentation.state) {
-                if presentation.state == .recording {
+                if presentation.state == .recording && !showsCodex {
                     IndicatorMotion.popIn($revealScale)
                     IndicatorMotion.startRecordingPulse($dotPulse)
                 } else {
@@ -243,14 +246,19 @@ private struct MinimalIndicatorPresentationView: View {
         }
     }
 
+    @ViewBuilder
     private var content: some View {
-        contentBody
-            .indicatorSurface(
-                theme: viewModel.indicatorTheme,
-                shape: surfaceShape,
-                strokeColor: errorMessage == nil ? nil : .red.opacity(0.55)
-            )
-            .shadow(color: shadowColor, radius: 10, y: 4)
+        if showsCodex {
+            CodexWaveView(presentation: presentation)
+        } else {
+            contentBody
+                .indicatorSurface(
+                    theme: viewModel.indicatorTheme,
+                    shape: surfaceShape,
+                    strokeColor: errorMessage == nil ? nil : .red.opacity(0.55)
+                )
+                .shadow(color: shadowColor, radius: 10, y: 4)
+        }
     }
 
     @ViewBuilder
@@ -287,7 +295,7 @@ private struct MinimalIndicatorPresentationView: View {
             .onHover { hovered in
                 viewModel.setActionFeedbackHovered(hovered)
             }
-        } else if showsSiriWave {
+        } else if showsWaveform {
             SiriWaveView(source: presentation.state == .recording ? .meter(presentation.levelMeter) : .processing)
                 .frame(width: SiriWaveView.capsuleWidth - 12, height: 30)
                 .padding(.horizontal, 6)

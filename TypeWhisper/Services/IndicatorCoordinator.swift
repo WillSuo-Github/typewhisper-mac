@@ -375,7 +375,11 @@ struct IndicatorPresentationData {
 final class IndicatorLevelMeter: ObservableObject {
     @Published private(set) var level: Float = 0
 
+    private var lastSampleTime = -Double.infinity
+    var hasRecentSample: Bool { ProcessInfo.processInfo.systemUptime - lastSampleTime <= 0.3 }
+
     func update(_ level: Float) {
+        lastSampleTime = ProcessInfo.processInfo.systemUptime
         guard self.level != level else { return }
         self.level = level
     }

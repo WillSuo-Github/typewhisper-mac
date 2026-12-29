@@ -185,6 +185,7 @@ struct IndicatorThemePicker: View {
 // MARK: - Style Tile Picker
 
 struct IndicatorStylePicker: View {
+    @AppStorage(UserDefaultsKeys.capsuleWaveformStyle) private var waveformStyle: CapsuleWaveformStyle = .siri27
     @ObservedObject private var dictation = DictationViewModel.shared
     private let notchTileWidth: CGFloat = 84
     private let compactTileWidth: CGFloat = 70
@@ -230,8 +231,12 @@ struct IndicatorStylePicker: View {
             styleTile(.minimal, label: String(localized: "Indicator")) {
                 HStack(spacing: 4) {
                     if dictation.notchIndicatorRightContent == .waveform {
-                        SiriWaveView(source: .preview())
-                            .frame(width: 42, height: 16)
+                        if waveformStyle == .codex {
+                            CodexWaveView.thumbnail
+                        } else {
+                            SiriWaveView(source: .preview())
+                                .frame(width: 42, height: 16)
+                        }
                     } else {
                         tileStatusIndicator(size: 7, cornerRadius: 2)
                         if dictation.notchIndicatorRightContent != .none {

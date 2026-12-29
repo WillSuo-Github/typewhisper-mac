@@ -13,6 +13,7 @@ struct AppearanceSettingsView: View {
 
     @AppStorage(UserDefaultsKeys.showMenuBarIcon) private var showMenuBarIcon = true
     @AppStorage(UserDefaultsKeys.dockIconBehaviorWhenMenuBarHidden) private var dockIconBehaviorRawValue = DockIconBehavior.keepVisible.rawValue
+    @AppStorage(UserDefaultsKeys.capsuleWaveformStyle) private var waveformStyle: CapsuleWaveformStyle = .siri27
     @ObservedObject private var pluginManager = PluginManager.shared
     @ObservedObject private var dictation = DictationViewModel.shared
 
@@ -97,6 +98,15 @@ struct AppearanceSettingsView: View {
                     IndicatorStylePicker()
                         .listRowInsets(EdgeInsets())
                         .listRowBackground(Color.clear)
+
+                    if dictation.indicatorStyle == .minimal && dictation.notchIndicatorRightContent == .waveform {
+                        Picker(localizedAppText("Waveform style", de: "Wellenformstil", zh: "波形样式"),
+                               selection: $waveformStyle) {
+                            Text(verbatim: "Siri27").tag(CapsuleWaveformStyle.siri27)
+                            Text(verbatim: "Codex").tag(CapsuleWaveformStyle.codex)
+                        }
+                        .pickerStyle(.segmented)
+                    }
 
                     IndicatorThemePicker()
                         .listRowInsets(EdgeInsets())
