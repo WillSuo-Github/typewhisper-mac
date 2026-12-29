@@ -1163,7 +1163,7 @@ final class DictationViewModel: ObservableObject {
         if let requiresConfirmation = defaults.object(forKey: UserDefaultsKeys.requireSecondEscapeToCancelRecording) as? Bool {
             return requiresConfirmation ? .doubleEscape : .singleEscape
         }
-        return .singleEscape
+        return .instant
     }
 
     nonisolated static func persistCancellationBehavior(_ behavior: CancellationBehavior, defaults: UserDefaults = .standard) {
@@ -2224,16 +2224,16 @@ final class DictationViewModel: ObservableObject {
     func cancelActiveDictation() {
         guard state == .recording || state == .processing else { return }
         CapsuleDiagnostics.log("dictation.cancelFromUI state=\(state)")
-        cancelCurrentOperation()
+        cancelCurrentOperation(instantDismiss: true)
     }
 
-    private func cancelCurrentOperation() {
+    private func cancelCurrentOperation(instantDismiss: Bool = false) {
         let cancelledMessage = String(localized: "Cancelled")
         clearCancelWarning()
 
         if state == .processing, recordingStartTask != nil, !isStopInFlight {
             abortActiveRecordingImmediately(sessionMessage: cancelledMessage)
-            finishCancellation(message: cancelledMessage)
+            finishCancellation(message: cancelledMessage, instantDismiss: instantDismiss)
             return
         }
 
@@ -2241,7 +2241,7 @@ final class DictationViewModel: ObservableObject {
         case .recording:
             guard !isStopInFlight else { return }
             abortActiveRecordingImmediately(sessionMessage: cancelledMessage)
-            finishCancellation(message: cancelledMessage)
+            finishCancellation(message: cancelledMessage, instantDismiss: instantDismiss)
         case .processing:
             cancelActiveDictationSessionIfNeeded(message: cancelledMessage)
             cancelLiveFieldTranscriptSession()
@@ -2261,14 +2261,14 @@ final class DictationViewModel: ObservableObject {
             transcriptionTask = nil
             endTargetAppAccessibilityObservation()
             audioRecordingService.discardActiveRecoveryRecording()
-            finishCancellation(message: cancelledMessage)
+            finishCancellation(message: cancelledMessage, instantDismiss: instantDismiss)
         default:
             break
         }
     }
 
-    private func finishCancellation(message: String) {
-        if cancellationBehavior == .instant {
+    private func finishCancellation(message: String, instantDismiss: Bool = false) {
+        if instantDismiss || cancellationBehavior == .instant {
             resetDictationState()
             // The indicator just disappears; the banner path announces itself.
             accessibilityAnnouncementService.announce(message)

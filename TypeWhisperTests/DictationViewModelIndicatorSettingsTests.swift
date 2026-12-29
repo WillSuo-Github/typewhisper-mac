@@ -179,8 +179,8 @@ final class DictationViewModelIndicatorSettingsTests: XCTestCase {
         XCTAssertTrue(DictationViewModel.loadTranscribeShortQuietClipsAggressively(defaults: defaults))
     }
 
-    func testCancellationBehaviorDefaultsToSingleEscape() {
-        XCTAssertEqual(DictationViewModel.loadCancellationBehavior(defaults: defaults), .singleEscape)
+    func testCancellationBehaviorDefaultsToInstant() {
+        XCTAssertEqual(DictationViewModel.loadCancellationBehavior(defaults: defaults), .instant)
     }
 
     func testCancellationBehaviorMigratesLegacyPreference() {
@@ -200,7 +200,7 @@ final class DictationViewModelIndicatorSettingsTests: XCTestCase {
 
     func testInvalidCancellationBehaviorFallsBackToLegacyOrDefault() {
         defaults.set("unknown", forKey: UserDefaultsKeys.cancellationBehavior)
-        XCTAssertEqual(DictationViewModel.loadCancellationBehavior(defaults: defaults), .singleEscape)
+        XCTAssertEqual(DictationViewModel.loadCancellationBehavior(defaults: defaults), .instant)
         defaults.set(true, forKey: UserDefaultsKeys.requireSecondEscapeToCancelRecording)
         XCTAssertEqual(DictationViewModel.loadCancellationBehavior(defaults: defaults), .doubleEscape)
         defaults.set(false, forKey: UserDefaultsKeys.requireSecondEscapeToCancelRecording)
