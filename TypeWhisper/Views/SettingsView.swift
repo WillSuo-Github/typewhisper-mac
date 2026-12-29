@@ -410,7 +410,7 @@ struct SettingsView: View {
             syncIndicatorPreview()
         }
         .onDisappear {
-            IndicatorPreviewSession.shared.stop()
+            IndicatorPreviewSession.shared.stop(reason: "settingsDisappear")
         }
         .onChange(of: fileTranscription.showFilePickerFromMenu) { _, _ in
             navigateToFileTranscriptionIfNeeded()
@@ -482,10 +482,14 @@ struct SettingsView: View {
     }
 
     private func syncIndicatorPreview() {
-        if selectedTab == .appearance {
+        // Screen preview is opt-in from the Appearance toolbar so switching
+        // capsule styles never pops up a fake recording capsule uninvited or
+        // collides with real dictation. Keep auto-start only for screenshot
+        // automation fixtures.
+        if selectedTab == .appearance && AppConstants.isScreenshotAutomation {
             IndicatorPreviewSession.shared.start()
         } else {
-            IndicatorPreviewSession.shared.stop()
+            IndicatorPreviewSession.shared.stop(reason: "tabChanged")
         }
     }
 

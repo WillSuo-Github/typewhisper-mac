@@ -204,9 +204,15 @@ struct IndicatorStylePicker: View {
                     subtitle: style.subtitle,
                     isSelected: waveformStyle == style,
                     action: {
-                        dictation.indicatorStyle = .minimal
-                        waveformStyle = style
-                        dictation.notchIndicatorRightContent = .waveform
+                        if dictation.indicatorStyle != .minimal {
+                            dictation.indicatorStyle = .minimal
+                        }
+                        if dictation.notchIndicatorRightContent != .waveform {
+                            dictation.notchIndicatorRightContent = .waveform
+                        }
+                        if waveformStyle != style {
+                            waveformStyle = style
+                        }
                     }
                 ) {
                     thumbnail(for: style)

@@ -1,9 +1,9 @@
 import SwiftUI
 import TypeWhisperPluginSDK
 
-/// Menu bar and Dock presence plus the dictation indicator. While this page is
-/// open the real indicator runs on screen as a live preview, so every change
-/// is visible in the actual rendering.
+/// Menu bar and Dock presence plus the dictation indicator. Users can opt in
+/// to a live on-screen preview from the toolbar without colliding with real
+/// dictation sessions.
 struct AppearanceSettingsView: View {
     private enum AppVisibilityMode: String, CaseIterable {
         case menuBar
@@ -15,6 +15,8 @@ struct AppearanceSettingsView: View {
     @AppStorage(UserDefaultsKeys.dockIconBehaviorWhenMenuBarHidden) private var dockIconBehaviorRawValue = DockIconBehavior.keepVisible.rawValue
     @ObservedObject private var pluginManager = PluginManager.shared
     @ObservedObject private var dictation = DictationViewModel.shared
+    @ObservedObject private var recorder = AudioRecorderViewModel.shared
+    @ObservedObject private var previewSession = IndicatorPreviewSession.shared
 
     private var supportsTranscriptPreview: Bool {
         dictation.indicatorStyle.supportsTranscriptPreview
@@ -230,11 +232,33 @@ struct AppearanceSettingsView: View {
         .frame(minWidth: 500, minHeight: 300)
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                StudioStatusPill(
-                    text: localizedAppText("Live Preview", de: "Live-Vorschau", zh: "实时预览中"),
-                    style: .ready
+                let isLiveActivity = dictation.state != .idle || recorder.indicatorState == .recording
+                Button {
+                    previewSession.toggle()
+                } label: {
+                    StudioStatusPill(
+                        text: previewSession.isActive
+                            ? localizedAppText("Stop Preview", de: "Vorschau stoppen", zh: "停止预览")
+                            : localizedAppText("Preview on Screen", de: "Auf Bildschirm testen", zh: "屏幕预览"),
+                        style: previewSession.isActive ? .ready : .neutral,
+                        systemImage: previewSession.isActive ? "stop.fill" : "play.fill"
+                    )
+                }
+                .buttonStyle(.plain)
+                .disabled(isLiveActivity)
+                .help(
+                    previewSession.isActive
+                        ? localizedAppText(
+                            "Stop showing the test indicator on screen.",
+                            de: "Test-Indikator auf dem Bildschirm ausblenden.",
+                            zh: "关闭屏幕上的悬浮胶囊预览。"
+                        )
+                        : localizedAppText(
+                            "Preview the selected capsule on your screen. Starting a real dictation or leaving Settings stops the preview automatically.",
+                            de: "Ausgewählte Kapsel auf dem Bildschirm testen. Ein echtes Diktat beendet die Vorschau automatisch.",
+                            zh: "在屏幕上预览当前胶囊样式；开始真实听写或切出设置窗口时会自动停止预览。"
+                        )
                 )
-                .help(String(localized: "While this page is open, the indicator runs as a live preview on your screen."))
             }
         }
     }

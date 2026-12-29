@@ -43,6 +43,7 @@ private struct MinimalIndicatorPresentationView: View {
     @ObservedObject private var modelMenu = IndicatorModelMenuController.shared
     @ObservedObject private var countdownModel: CalendarMeetingCountdownModel
     @Environment(\.colorScheme) private var systemColorScheme
+    @Environment(\.isPointerOverIndicator) private var isPointerOverIndicator
     @AppStorage(UserDefaultsKeys.capsuleWaveformStyle) private var waveformStyle: CapsuleWaveformStyle = .codex
     @State private var dotPulse = false
     @State private var revealScale: CGFloat = 1
@@ -100,7 +101,14 @@ private struct MinimalIndicatorPresentationView: View {
     }
 
     private var suppressesSurfaceTransition: Bool {
-        usesStandaloneStudioCapsule || showsHiddenIdlePlaceholder
+        showsWaveform || showsHiddenIdlePlaceholder
+    }
+
+    private var showsHoverCancelOverlay: Bool {
+        showsWaveform
+            && presentation.source == .dictation
+            && (presentation.state == .recording || presentation.state == .processing)
+            && isPointerOverIndicator
     }
 
     private var recordingWidth: CGFloat {
@@ -295,6 +303,11 @@ private struct MinimalIndicatorPresentationView: View {
                     EmptyView()
                 }
             }
+            .overlay {
+                if showsHoverCancelOverlay {
+                    capsuleHoverCancelButton
+                }
+            }
             .transition(.identity)
         } else {
             contentBody
@@ -304,8 +317,36 @@ private struct MinimalIndicatorPresentationView: View {
                     strokeColor: errorMessage == nil ? nil : .red.opacity(0.55)
                 )
                 .shadow(color: shadowColor, radius: 10, y: 4)
+                .overlay {
+                    if showsHoverCancelOverlay {
+                        capsuleHoverCancelButton
+                    }
+                }
                 .transition(.identity)
         }
+    }
+
+    private var capsuleHoverCancelButton: some View {
+        Button {
+            viewModel.cancelActiveDictation()
+        } label: {
+            ZStack {
+                Capsule()
+                    .fill(Color.black.opacity(0.76))
+                Capsule()
+                    .strokeBorder(Color.white.opacity(0.22), lineWidth: 0.75)
+                HStack(spacing: 4) {
+                    Image(systemName: "xmark")
+                        .font(.system(size: 9.5, weight: .bold))
+                    Text("Esc")
+                        .font(.system(size: 10, weight: .semibold, design: .rounded))
+                }
+                .foregroundStyle(.white)
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(String(localized: "Cancel recording"))
     }
 
     @ViewBuilder

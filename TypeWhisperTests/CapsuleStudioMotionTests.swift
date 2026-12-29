@@ -101,4 +101,27 @@ final class CapsuleStudioMotionTests: XCTestCase {
             XCTAssertTrue(halo.levels.allSatisfy { (0...1).contains($0) })
         }
     }
+
+    // MARK: - IndicatorPreviewSession
+
+    @MainActor
+    func testIndicatorPreviewSessionToggleAndResignActiveAutoStop() {
+        let session = IndicatorPreviewSession.shared
+        session.stop(reason: "testSetup")
+        XCTAssertFalse(session.isActive)
+
+        session.toggle()
+        XCTAssertTrue(session.isActive)
+
+        NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: NSApp)
+        XCTAssertFalse(session.isActive)
+        XCTAssertEqual(session.audioLevel, 0)
+        XCTAssertEqual(session.recordingDuration, 0)
+        XCTAssertEqual(session.partialText, "")
+
+        session.toggle()
+        XCTAssertTrue(session.isActive)
+        session.toggle()
+        XCTAssertFalse(session.isActive)
+    }
 }

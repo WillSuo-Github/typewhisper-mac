@@ -1017,6 +1017,7 @@ final class AudioRecorderViewModel: ObservableObject {
         transcriptMetadata: CalendarMeetingTranscriptMetadata?
     ) async throws -> URL {
         WhatsNewCoordinator.shared?.suppressForCurrentLaunch()
+        IndicatorPreviewSession.shared.stop(reason: "recorderStart")
         guard retranscribingRecordingURL == nil, HistoryRetranscriptionActivity.recordID == nil else {
             throw RecorderAPIError.retranscribing
         }

@@ -2,10 +2,11 @@ import AppKit
 import Combine
 import Foundation
 
-/// Drives the real indicator panels with a synthetic recording while the
-/// Appearance settings page is open, so every change shows up in the actual
-/// rendering on screen instead of a mock. A real dictation or recorder session
-/// always wins; the preview only fills in while both are idle.
+/// Drives the real indicator panels with a synthetic recording only when the
+/// user explicitly enables screen preview on the Appearance settings page.
+/// Any real dictation/recorder activity, tab switch, window close/minimize,
+/// or app deactivation immediately stops the preview so it can never fight
+/// with real recording state.
 @MainActor
 final class IndicatorPreviewSession: NSObject, ObservableObject {
     static let shared = IndicatorPreviewSession()
@@ -34,15 +35,38 @@ final class IndicatorPreviewSession: NSObject, ObservableObject {
     /// Monotonic start time so wall-clock adjustments cannot run the preview backwards.
     private var startedAt: TimeInterval?
 
+    func toggle() {
+        if isActive {
+            stop(reason: "toggle")
+        } else {
+            start()
+        }
+    }
+
     func start() {
         guard !isActive else { return }
         isActive = true
         startedAt = ProcessInfo.processInfo.systemUptime
-        // Safety net: the preview must never outlive the Settings window.
-        NotificationCenter.default.addObserver(
+        CapsuleDiagnostics.log("preview.start")
+        // Safety net: the preview must never outlive the Settings window or
+        // remain active once the user switches to another app.
+        let center = NotificationCenter.default
+        center.addObserver(
             self,
             selector: #selector(windowWillClose(_:)),
             name: NSWindow.willCloseNotification,
+            object: nil
+        )
+        center.addObserver(
+            self,
+            selector: #selector(windowWillMiniaturize(_:)),
+            name: NSWindow.willMiniaturizeNotification,
+            object: nil
+        )
+        center.addObserver(
+            self,
+            selector: #selector(applicationDidResignActive(_:)),
+            name: NSApplication.didResignActiveNotification,
             object: nil
         )
         let timer = Timer(timeInterval: Self.tickInterval, repeats: true) { [weak self] _ in
@@ -53,23 +77,38 @@ final class IndicatorPreviewSession: NSObject, ObservableObject {
         tick()
     }
 
-    func stop() {
+    func stop(reason: String = "manual") {
         guard isActive else { return }
         timer?.invalidate()
         timer = nil
-        NotificationCenter.default.removeObserver(self, name: NSWindow.willCloseNotification, object: nil)
+        let center = NotificationCenter.default
+        center.removeObserver(self, name: NSWindow.willCloseNotification, object: nil)
+        center.removeObserver(self, name: NSWindow.willMiniaturizeNotification, object: nil)
+        center.removeObserver(self, name: NSApplication.didResignActiveNotification, object: nil)
         startedAt = nil
         isActive = false
         recordingDuration = 0
         audioLevel = 0
         partialText = ""
+        CapsuleDiagnostics.log("preview.stop reason=\(reason)")
     }
 
     /// Window notifications are posted on the main thread.
     @objc private func windowWillClose(_ notification: Notification) {
         guard let window = notification.object as? NSWindow,
               window.identifier?.rawValue.lowercased().contains("settings") == true else { return }
-        stop()
+        stop(reason: "windowClose")
+    }
+
+    @objc private func windowWillMiniaturize(_ notification: Notification) {
+        guard let window = notification.object as? NSWindow,
+              window.identifier?.rawValue.lowercased().contains("settings") == true else { return }
+        stop(reason: "windowMiniaturize")
+    }
+
+    @objc private func applicationDidResignActive(_ notification: Notification) {
+        guard !AppConstants.isScreenshotAutomation else { return }
+        stop(reason: "appResignActive")
     }
 
     private func tick() {

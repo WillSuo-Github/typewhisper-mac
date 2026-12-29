@@ -256,6 +256,14 @@ class MinimalIndicatorPanel: NSPanel {
         }
         styleActivation?.setActive(true)
 
+        // Any real dictation or recording activity immediately cancels an opt-in
+        // screen preview so the synthetic capsule can never reappear after the
+        // real session finishes or collides mid-transition.
+        if IndicatorPreviewSession.shared.isActive,
+           vm.state != .idle || recorder.indicatorState != .idle {
+            IndicatorPreviewSession.shared.stop(reason: "realActivity")
+        }
+
         let presentation = IndicatorPresentationState.resolve(
             dictationState: vm.state,
             recorderState: recorder.indicatorState,
@@ -283,13 +291,19 @@ class MinimalIndicatorPanel: NSPanel {
         )
         if shouldShowPanel {
             show()
-            pointerTracker.setActive(presentation.tracksPointer(
-                showsModelContent: NotchIndicatorContent.showsModel(
-                    style: .minimal,
-                    left: vm.notchIndicatorLeftContent,
-                    right: vm.notchIndicatorRightContent
-                )
-            ))
+            let allowsHoverCancel = presentation.source == .dictation
+                && (presentation.state == .recording || presentation.state == .processing)
+                && !isFeedbackInteractive
+            pointerTracker.setActive(
+                allowsHoverCancel
+                    || presentation.tracksPointer(
+                        showsModelContent: NotchIndicatorContent.showsModel(
+                            style: .minimal,
+                            left: vm.notchIndicatorLeftContent,
+                            right: vm.notchIndicatorRightContent
+                        )
+                    )
+            )
         } else {
             dismiss()
         }

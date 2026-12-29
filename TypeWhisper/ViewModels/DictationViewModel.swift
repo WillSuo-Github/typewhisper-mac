@@ -1160,8 +1160,10 @@ final class DictationViewModel: ObservableObject {
            let behavior = CancellationBehavior(rawValue: rawValue) {
             return behavior
         }
-        let requiresConfirmation = defaults.object(forKey: UserDefaultsKeys.requireSecondEscapeToCancelRecording) as? Bool ?? true
-        return requiresConfirmation ? .doubleEscape : .singleEscape
+        if let requiresConfirmation = defaults.object(forKey: UserDefaultsKeys.requireSecondEscapeToCancelRecording) as? Bool {
+            return requiresConfirmation ? .doubleEscape : .singleEscape
+        }
+        return .singleEscape
     }
 
     nonisolated static func persistCancellationBehavior(_ behavior: CancellationBehavior, defaults: UserDefaults = .standard) {
@@ -2105,6 +2107,7 @@ final class DictationViewModel: ObservableObject {
     }
 
     func handleCancelHotkey() {
+        CapsuleDiagnostics.log("dictation.cancelHotkey state=\(state) mode=\(cancellationBehavior.rawValue)")
         logger.info(
             "Cancel hotkey received: state=\(String(describing: self.state), privacy: .public), inputReady=\(self.isRecordingInputReady, privacy: .public), startPending=\(self.recordingStartTask != nil, privacy: .public)"
         )
@@ -2218,6 +2221,12 @@ final class DictationViewModel: ObservableObject {
         rejectedShortcutWarning = nil
     }
 
+    func cancelActiveDictation() {
+        guard state == .recording || state == .processing else { return }
+        CapsuleDiagnostics.log("dictation.cancelFromUI state=\(state)")
+        cancelCurrentOperation()
+    }
+
     private func cancelCurrentOperation() {
         let cancelledMessage = String(localized: "Cancelled")
         clearCancelWarning()
@@ -2274,6 +2283,7 @@ final class DictationViewModel: ObservableObject {
         requestUptimeNanoseconds: UInt64 = DispatchTime.now().uptimeNanoseconds
     ) {
         WhatsNewCoordinator.shared?.suppressForCurrentLaunch()
+        IndicatorPreviewSession.shared.stop(reason: "dictationStart")
         guard HistoryRetranscriptionActivity.recordID == nil else {
             hotkeyService.cancelDictation()
             showNotchFeedback(message: HistoryRetranscriptionError.busy.localizedDescription, icon: "hourglass", duration: 2)
