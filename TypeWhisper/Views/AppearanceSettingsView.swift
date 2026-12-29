@@ -13,7 +13,6 @@ struct AppearanceSettingsView: View {
 
     @AppStorage(UserDefaultsKeys.showMenuBarIcon) private var showMenuBarIcon = true
     @AppStorage(UserDefaultsKeys.dockIconBehaviorWhenMenuBarHidden) private var dockIconBehaviorRawValue = DockIconBehavior.keepVisible.rawValue
-    @AppStorage(UserDefaultsKeys.capsuleWaveformStyle) private var waveformStyle: CapsuleWaveformStyle = .siri27
     @ObservedObject private var pluginManager = PluginManager.shared
     @ObservedObject private var dictation = DictationViewModel.shared
 
@@ -86,23 +85,18 @@ struct AppearanceSettingsView: View {
                     .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
                     .listRowBackground(Color.clear)
 
-                if dictation.indicatorStyle == .minimal && dictation.notchIndicatorRightContent == .waveform {
-                    CapsuleWaveformStylePicker(selection: $waveformStyle)
-                        .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 10, trailing: 12))
-                        .listRowBackground(Color.clear)
+                Picker(String(localized: "Theme"), selection: $dictation.indicatorTheme) {
+                    ForEach(IndicatorTheme.allCases, id: \.self) { theme in
+                        Text(theme.title).tag(theme)
+                    }
                 }
-
-                IndicatorThemePicker()
-                    .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 10, trailing: 12))
-                    .listRowBackground(Color.clear)
+                .pickerStyle(.segmented)
 
                 if dictation.indicatorStyle == .notch, dictation.indicatorTheme != .classic {
                     Text(String(localized: "The notch itself stays black. The theme applies to the area that expands below it."))
                         .font(.caption)
                         .foregroundStyle(.secondary)
-                }
-
-                if dictation.indicatorTheme == .glass {
+                } else if dictation.indicatorTheme == .glass {
                     Text(String(localized: "Glass follows your system appearance and uses Liquid Glass on macOS 26. Earlier versions show a translucent material."))
                         .font(.caption)
                         .foregroundStyle(.secondary)

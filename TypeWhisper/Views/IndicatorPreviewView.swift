@@ -182,199 +182,117 @@ struct IndicatorOptionTile<Icon: View>: View {
     }
 }
 
-// MARK: - Capsule Waveform Visual Picker
+// MARK: - Unified Indicator Style Picker
 
-struct CapsuleWaveformStylePicker: View {
-    @Binding var selection: CapsuleWaveformStyle
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(localizedAppText("Waveform Style", de: "Wellenformstil", zh: "波形样式"))
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
-
-            HStack(spacing: 10) {
-                IndicatorOptionTile(
-                    label: "Codex",
-                    subtitle: localizedAppText("6-bar minimal", de: "6 Balken", zh: "极简音柱"),
-                    isSelected: selection == .codex,
-                    action: { selection = .codex }
-                ) {
-                    HStack {
-                        CodexWaveView.thumbnail
-                    }
-                    .padding(.horizontal, 10)
-                    .frame(width: 68, height: 26)
-                    .background(.black, in: Capsule())
-                    .overlay(
-                        Capsule()
-                            .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5)
-                    )
-                }
-
-                IndicatorOptionTile(
-                    label: "Siri27",
-                    subtitle: localizedAppText("Metal spectrum", de: "Metal-Spektrum", zh: "流体光谱"),
-                    isSelected: selection == .siri27,
-                    action: { selection = .siri27 }
-                ) {
-                    SiriWaveView(source: .preview())
-                        .frame(width: 58, height: 22)
-                        .padding(.horizontal, 6)
-                        .frame(width: 68, height: 26)
-                        .background(.black.opacity(0.88), in: Capsule())
-                        .overlay(
-                            Capsule()
-                                .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5)
-                        )
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-// MARK: - Theme Tile Picker
-
-struct IndicatorThemePicker: View {
-    @ObservedObject private var dictation = DictationViewModel.shared
-    @Environment(\.colorScheme) private var systemColorScheme
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(String(localized: "Theme"))
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
-
-            HStack(spacing: 10) {
-                ForEach(IndicatorTheme.allCases, id: \.self) { theme in
-                    IndicatorOptionTile(
-                        label: theme.title,
-                        isSelected: dictation.indicatorTheme == theme,
-                        action: { dictation.indicatorTheme = theme }
-                    ) {
-                        themeSwatch(theme)
-                    }
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func themeSwatch(_ theme: IndicatorTheme) -> some View {
-        HStack(spacing: 4) {
-            RoundedRectangle(cornerRadius: 1.5)
-                .fill(Color.primary.opacity(0.5))
-                .frame(width: 5, height: 5)
-            Text("1:23")
-                .font(.system(size: 8, weight: .medium).monospacedDigit())
-                .foregroundStyle(Color.primary.opacity(0.75))
-                .lineLimit(1)
-                .fixedSize(horizontal: true, vertical: false)
-        }
-        .padding(.horizontal, 10)
-        .frame(width: 62, height: 22)
-        .indicatorSurface(theme: theme, shape: Capsule())
-        .environment(\.colorScheme, theme.preferredColorScheme ?? systemColorScheme)
-    }
-}
-
-// MARK: - Style Tile Picker
-
+/// Single unified module combining indicator form factor (Codex, Siri27, Overlay, Notch)
+/// so users pick their floating indicator style in one glance without stacked sub-pickers.
 struct IndicatorStylePicker: View {
     @AppStorage(UserDefaultsKeys.capsuleWaveformStyle) private var waveformStyle: CapsuleWaveformStyle = .siri27
     @ObservedObject private var dictation = DictationViewModel.shared
-    private let notchTileWidth: CGFloat = 92
+    @Environment(\.colorScheme) private var systemColorScheme
+
+    private let notchTileWidth: CGFloat = 86
     private let compactTileWidth: CGFloat = 76
 
+    private var isCodexSelected: Bool {
+        dictation.indicatorStyle == .minimal && waveformStyle == .codex
+    }
+
+    private var isSiriSelected: Bool {
+        dictation.indicatorStyle == .minimal && waveformStyle == .siri27
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(localizedAppText("Style", de: "Stil", zh: "指示器形态"))
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.secondary)
-
-            HStack(spacing: 10) {
-                styleTile(.notch, label: String(localized: "Notch")) {
-                    HStack(spacing: 0) {
-                        HStack(spacing: 3) {
-                            tileStatusIndicator(size: 7, cornerRadius: 2)
-                            tileContentLabel(dictation.notchIndicatorLeftContent, size: 7)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.leading, 6)
-
-                        Color.clear.frame(width: 24)
-
-                        tileContentLabel(dictation.notchIndicatorRightContent, size: 7)
-                            .frame(maxWidth: .infinity, alignment: .trailing)
-                            .padding(.trailing, 6)
-                    }
-                    .frame(width: notchTileWidth, height: 22)
-                    .background(.black)
-                    .clipShape(NotchShape(bottomCornerRadius: 6))
+        HStack(spacing: 10) {
+            IndicatorOptionTile(
+                label: "Codex",
+                isSelected: isCodexSelected,
+                action: {
+                    dictation.indicatorStyle = .minimal
+                    waveformStyle = .codex
+                    dictation.notchIndicatorRightContent = .waveform
                 }
-
-                styleTile(.overlay, label: String(localized: "Overlay")) {
-                    HStack(spacing: 4) {
-                        tileStatusIndicator(size: 5, cornerRadius: 1.5)
-                        tileContentLabel(dictation.notchIndicatorLeftContent, size: 7)
-                        Spacer(minLength: 4)
-                        tileContentLabel(dictation.notchIndicatorRightContent, size: 7)
-                    }
-                    .padding(.horizontal, 7)
-                    .frame(width: compactTileWidth, height: 22)
-                    .background(.black.opacity(0.88), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 11, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5)
-                    )
+            ) {
+                HStack {
+                    CodexWaveView.thumbnail
                 }
+                .padding(.horizontal, 9)
+                .frame(width: 64, height: 24)
+                .background(.black, in: Capsule())
+                .overlay(
+                    Capsule()
+                        .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5)
+                )
+            }
 
-                styleTile(.minimal, label: localizedAppText("Capsule", de: "Kapsel", zh: "极简胶囊")) {
-                    HStack(spacing: 4) {
-                        if dictation.notchIndicatorRightContent == .waveform {
-                            if waveformStyle == .codex {
-                                CodexWaveView.thumbnail
-                            } else {
-                                SiriWaveView(source: .preview())
-                                    .frame(width: 46, height: 18)
-                            }
-                        } else {
-                            tileStatusIndicator(size: 7, cornerRadius: 2)
-                            if dictation.notchIndicatorRightContent != .none {
-                                tileContentLabel(dictation.notchIndicatorRightContent, size: 7)
-                            }
-                        }
-                    }
-                    .padding(.horizontal, 8)
-                    .frame(width: 60, height: 24)
-                    .background(.black.opacity(0.9), in: Capsule())
+            IndicatorOptionTile(
+                label: "Siri27",
+                isSelected: isSiriSelected,
+                action: {
+                    dictation.indicatorStyle = .minimal
+                    waveformStyle = .siri27
+                    dictation.notchIndicatorRightContent = .waveform
+                }
+            ) {
+                SiriWaveView(source: .preview())
+                    .frame(width: 54, height: 20)
+                    .padding(.horizontal, 5)
+                    .frame(width: 64, height: 24)
+                    .background(.black.opacity(0.88), in: Capsule())
                     .overlay(
                         Capsule()
                             .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.5)
                     )
+            }
+
+            IndicatorOptionTile(
+                label: String(localized: "Overlay"),
+                isSelected: dictation.indicatorStyle == .overlay,
+                action: { dictation.indicatorStyle = .overlay }
+            ) {
+                HStack(spacing: 4) {
+                    tileStatusIndicator(size: 5, cornerRadius: 1.5)
+                    tileContentLabel(dictation.notchIndicatorLeftContent, size: 7)
+                    Spacer(minLength: 4)
+                    tileContentLabel(dictation.notchIndicatorRightContent, size: 7)
                 }
+                .padding(.horizontal, 7)
+                .frame(width: compactTileWidth, height: 22)
+                .indicatorSurface(theme: dictation.indicatorTheme, shape: Capsule())
+                .environment(\.colorScheme, dictation.indicatorTheme.preferredColorScheme ?? systemColorScheme)
+            }
+
+            IndicatorOptionTile(
+                label: String(localized: "Notch"),
+                isSelected: dictation.indicatorStyle == .notch,
+                action: { dictation.indicatorStyle = .notch }
+            ) {
+                HStack(spacing: 0) {
+                    HStack(spacing: 3) {
+                        tileStatusIndicator(size: 7, cornerRadius: 2)
+                        tileContentLabel(dictation.notchIndicatorLeftContent, size: 7)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, 6)
+
+                    Color.clear.frame(width: 20)
+
+                    tileContentLabel(dictation.notchIndicatorRightContent, size: 7)
+                        .frame(maxWidth: .infinity, alignment: .trailing)
+                        .padding(.trailing, 6)
+                }
+                .frame(width: notchTileWidth, height: 22)
+                .background(.black)
+                .clipShape(NotchShape(bottomCornerRadius: 6))
+                .environment(\.colorScheme, .dark)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func styleTile<Content: View>(
-        _ style: IndicatorStyle,
-        label: String,
-        @ViewBuilder icon: @escaping () -> Content
-    ) -> some View {
-        IndicatorOptionTile(
-            label: label,
-            isSelected: dictation.indicatorStyle == style,
-            action: { dictation.indicatorStyle = style },
-            icon: icon
-        )
     }
 
     private func tileStatusIndicator(size: CGFloat, cornerRadius: CGFloat) -> some View {
         RoundedRectangle(cornerRadius: cornerRadius)
-            .fill(.white.opacity(0.45))
+            .fill(Color.primary.opacity(0.5))
             .frame(width: size, height: size)
     }
 
@@ -388,7 +306,7 @@ struct IndicatorStylePicker: View {
         case .timer:
             Text("1:23")
                 .font(.system(size: size, weight: .medium).monospacedDigit())
-                .foregroundStyle(.white.opacity(0.65))
+                .foregroundStyle(Color.primary.opacity(0.72))
                 .lineLimit(1)
                 .fixedSize(horizontal: true, vertical: false)
         case .waveform:
@@ -397,10 +315,10 @@ struct IndicatorStylePicker: View {
         case .profile:
             Text("P")
                 .font(.system(size: size * 0.9, weight: .medium))
-                .foregroundStyle(.white)
+                .foregroundStyle(.primary)
                 .padding(.horizontal, 3)
                 .padding(.vertical, 1)
-                .background(.white.opacity(0.2), in: Capsule())
+                .background(Color.primary.opacity(0.18), in: Capsule())
         case .model:
             HStack(spacing: 1) {
                 Text("M")
@@ -408,10 +326,10 @@ struct IndicatorStylePicker: View {
                 Image(systemName: "chevron.down")
                     .font(.system(size: size * 0.55, weight: .bold))
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(.primary)
             .padding(.horizontal, 3)
             .padding(.vertical, 1)
-            .background(.white.opacity(0.2), in: Capsule())
+            .background(Color.primary.opacity(0.18), in: Capsule())
         case .none:
             Color.clear.frame(width: 0, height: 0)
         }
