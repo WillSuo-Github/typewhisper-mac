@@ -79,6 +79,23 @@ private struct MinimalIndicatorPresentationView: View {
         showsWaveform && waveformStyle != .siri27
     }
 
+    /// Keep the hidden panel completely transparent while idle in activity-only
+    /// mode so SwiftUI never reveals or cross-fades a stale glass pill alongside
+    /// the standalone waveform capsule when a dictation starts.
+    private var showsHiddenIdlePlaceholder: Bool {
+        guard !showsExpandedMessage else { return false }
+        switch presentation.state {
+        case .idle, .promptSelection, .promptProcessing:
+            return viewModel.notchIndicatorVisibility != .always
+        default:
+            return false
+        }
+    }
+
+    private var suppressesSurfaceTransition: Bool {
+        usesStandaloneStudioCapsule || showsHiddenIdlePlaceholder
+    }
+
     private var recordingWidth: CGFloat {
         if presentation.isPreparingMicrophone {
             return statusLabelWidth
@@ -197,8 +214,8 @@ private struct MinimalIndicatorPresentationView: View {
             .scaleEffect(revealScale, anchor: isTop ? .top : .bottom)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: isTop ? .top : .bottom)
             .environment(\.colorScheme, viewModel.indicatorTheme.preferredColorScheme ?? systemColorScheme)
-            .animation(usesStandaloneStudioCapsule ? nil : IndicatorMotion.expand, value: currentWidth)
-            .animation(.easeInOut(duration: 0.2), value: presentation.state)
+            .animation(suppressesSurfaceTransition ? nil : IndicatorMotion.expand, value: currentWidth)
+            .animation(suppressesSurfaceTransition ? nil : .easeInOut(duration: 0.2), value: presentation.state)
             .animation(.easeInOut(duration: 1.0), value: dotPulse)
             .onAppear {
                 // The view joins an ongoing recording when its style becomes active
@@ -250,21 +267,28 @@ private struct MinimalIndicatorPresentationView: View {
 
     @ViewBuilder
     private var content: some View {
-        if usesStandaloneStudioCapsule {
-            switch waveformStyle {
-            case .codex:
-                CodexWaveView(presentation: presentation)
-            case .prism:
-                PrismCapsuleView(presentation: presentation, theme: viewModel.indicatorTheme)
-            case .braun:
-                BraunVUCapsuleView(presentation: presentation, theme: viewModel.indicatorTheme)
-            case .silk:
-                SilkCapsuleView(presentation: presentation, theme: viewModel.indicatorTheme)
-            case .halo:
-                HaloCapsuleView(presentation: presentation, theme: viewModel.indicatorTheme)
-            case .siri27:
-                EmptyView()
+        if showsHiddenIdlePlaceholder {
+            Color.clear
+                .frame(width: 1, height: 1)
+                .transition(.identity)
+        } else if usesStandaloneStudioCapsule {
+            Group {
+                switch waveformStyle {
+                case .codex:
+                    CodexWaveView(presentation: presentation)
+                case .prism:
+                    PrismCapsuleView(presentation: presentation, theme: viewModel.indicatorTheme)
+                case .braun:
+                    BraunVUCapsuleView(presentation: presentation, theme: viewModel.indicatorTheme)
+                case .silk:
+                    SilkCapsuleView(presentation: presentation, theme: viewModel.indicatorTheme)
+                case .halo:
+                    HaloCapsuleView(presentation: presentation, theme: viewModel.indicatorTheme)
+                case .siri27:
+                    EmptyView()
+                }
             }
+            .transition(.identity)
         } else {
             contentBody
                 .indicatorSurface(
@@ -273,6 +297,7 @@ private struct MinimalIndicatorPresentationView: View {
                     strokeColor: errorMessage == nil ? nil : .red.opacity(0.55)
                 )
                 .shadow(color: shadowColor, radius: 10, y: 4)
+                .transition(.identity)
         }
     }
 
