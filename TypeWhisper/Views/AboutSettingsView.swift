@@ -1,7 +1,6 @@
 import SwiftUI
 
 struct AboutSettingsView: View {
-    @ObservedObject private var updateCoordinator = ServiceContainer.shared.managedUpdateCoordinator
     @State private var isLogoHovering = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -48,13 +47,6 @@ struct AboutSettingsView: View {
                         if let coordinator = WhatsNewCoordinator.shared {
                             WhatsNewButton(coordinator: coordinator)
                         }
-
-                        #if !APPSTORE
-                        Button(String(localized: "Check for Updates...")) {
-                            UpdateChecker.shared?.checkForUpdates()
-                        }
-                        .disabled(updateCoordinator.checkRefusal != nil || UpdateChecker.shared?.canCheckForUpdates() != true)
-                        #endif
 
                         Button {
                             openSetupWizard()

@@ -14,26 +14,8 @@ private func completeApplicationRelaunch(_ application: NSRunningApplication?, _
 
 struct GeneralSettingsView: View {
     @ObservedObject private var launchAtLogin = ServiceContainer.shared.launchAtLoginController
-    @ObservedObject private var updateCoordinator = ServiceContainer.shared.managedUpdateCoordinator
-    @AppStorage(UserDefaultsKeys.updateChannel) private var selectedUpdateChannelRawValue = AppConstants.defaultReleaseChannel.rawValue
     @State private var appLanguage = preferredAppLanguageCode()
     @State private var showRestartAlert = false
-
-    private var selectedUpdateChannel: AppConstants.ReleaseChannel {
-        _ = selectedUpdateChannelRawValue
-        return updateCoordinator.effectiveChannel.value
-    }
-
-    private var updateChannelBinding: Binding<AppConstants.ReleaseChannel> {
-        Binding(
-            get: { selectedUpdateChannel },
-            set: { newChannel in
-                guard selectedUpdateChannel != newChannel, !updateCoordinator.policy.isChannelLocked else { return }
-                selectedUpdateChannelRawValue = newChannel.rawValue
-                UpdateChecker.shared?.resetUpdateCycleAfterSettingsChange()
-            }
-        )
-    }
 
     var body: some View {
         Form {
@@ -81,46 +63,6 @@ struct GeneralSettingsView: View {
                     }
                 }
             }
-
-            #if !APPSTORE
-            Section(localizedAppText("Software Updates", de: "Software-Updates", zh: "软件更新")) {
-                let updatePolicy = updateCoordinator.policy
-                let checkRefusal = updateCoordinator.checkRefusal
-                Picker(String(localized: "Update Channel"), selection: updateChannelBinding) {
-                    ForEach(updatePolicy.selectableChannels(current: selectedUpdateChannel), id: \.self) { channel in
-                        Text(channel.selectionDisplayName)
-                            .tag(channel)
-                    }
-                }
-                .pickerStyle(.menu)
-                .disabled(updatePolicy.isChannelLocked)
-                .managedLockAccessibilityHint(isLocked: updatePolicy.isChannelLocked, reason: nil)
-
-                Text(selectedUpdateChannel.updateDescription)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-
-                if updatePolicy.isChannelLocked {
-                    ManagedByOrganizationLabel()
-                } else if updatePolicy.allowedChannels != nil {
-                    ManagedByOrganizationLabel(text: String(localized: "Your organization limits the available update channels."))
-                }
-
-                if let checkRefusal {
-                    ManagedByOrganizationLabel(text: checkRefusal)
-                } else if let version = updateCoordinator.announcedVersion {
-                    ManagedByOrganizationLabel(text: String(localized: "TypeWhisper \(version) is available."))
-                }
-
-                LabeledContent(localizedAppText("Updates", de: "Updates", zh: "检查更新")) {
-                    Button(String(localized: "Check for Updates...")) {
-                        UpdateChecker.shared?.checkForUpdates()
-                    }
-                    .disabled(checkRefusal != nil || UpdateChecker.shared?.canCheckForUpdates() != true)
-                    .managedLockAccessibilityHint(isLocked: checkRefusal != nil, reason: checkRefusal)
-                }
-            }
-            #endif
 
             APIKeySyncSettingsSection()
         }

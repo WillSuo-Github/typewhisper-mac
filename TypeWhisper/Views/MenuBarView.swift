@@ -524,10 +524,6 @@ struct MenuBarView: View {
 
             Divider()
 
-            #if !APPSTORE
-            menuItem(for: .checkForUpdates)
-            #endif
-
             Button(String(localized: "Quit")) {
                 NSApplication.shared.terminate(nil)
             }

@@ -102,10 +102,6 @@
 			</dict>
 		</dict>
 	</dict>
-	<key>SUFeedURL</key>
-	<string>https://typewhisper.github.io/typewhisper-mac/appcast.xml</string>
-	<key>SUPublicEDKey</key>
-	<string>OdAMiN136Ckglxnq4FeLagPjcrZiASYGaeUWBkK6tuc=</string>
 	<key>TypeWhisperReleaseChannel</key>
 	<string>$(TYPEWHISPER_RELEASE_CHANNEL)</string>
 	<key>TypeWhisperReleaseTag</key>

@@ -888,29 +888,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var whatsNewWindowController: WhatsNewWindowController?
     private var startupActivitySubscriptions = Set<AnyCancellable>()
     private let finderTranscriptionService = FinderTranscriptionService()
-    #if !APPSTORE
-    private lazy var updaterController = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: self, userDriverDelegate: nil)
-
-    var updateChecker: UpdateChecker {
-        .sparkle(updaterController.updater, coordinator: ServiceContainer.shared.managedUpdateCoordinator)
-    }
-
-    /// Under CheckOnly the app announces new versions without installing them: check once now,
-    /// and again whenever the policy changes, because Sparkle's own schedule may be off.
-    private func observeManagedUpdatePolicy() {
-        let coordinator = ServiceContainer.shared.managedUpdateCoordinator
-        let updater = updaterController.updater
-        coordinator.onPolicyChange = { previous, current in
-            updater.resetUpdateCycleAfterShortDelay()
-            if current.mode == .checkOnly, previous.mode != .checkOnly || previous.isBlocked {
-                updater.checkForUpdatesInBackground()
-            }
-        }
-        if coordinator.policy.mode == .checkOnly {
-            updater.checkForUpdatesInBackground()
-        }
-    }
-    #endif
+    // Upstream Sparkle auto-updates are intentionally disabled in this
+    // self-maintained fork so official releases never overwrite local builds.
 
     private var showMenuBarIconPreference: Bool {
         UserDefaults.standard.object(forKey: UserDefaultsKeys.showMenuBarIcon) as? Bool ?? true
@@ -982,8 +961,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSUpdateDynamicServices()
 
         #if !APPSTORE
-        UpdateChecker.shared = updateChecker
-        observeManagedUpdatePolicy()
+        UpdateChecker.shared = nil
+        UserDefaults.standard.set(false, forKey: "SUEnableAutomaticChecks")
+        UserDefaults.standard.set(false, forKey: "SUAutomaticallyUpdate")
         #endif
         applyActivationPolicy()
 
@@ -1580,41 +1560,3 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 }
-
-#if !APPSTORE
-extension AppDelegate: SPUUpdaterDelegate {
-    nonisolated func allowedChannels(for updater: SPUUpdater) -> Set<String> {
-        MainActor.assumeIsolated {
-            ServiceContainer.shared.managedUpdateCoordinator.effectiveChannel.value.sparkleChannels
-        }
-    }
-
-    nonisolated func updater(_ updater: SPUUpdater, mayPerform updateCheck: SPUUpdateCheck) throws {
-        try MainActor.assumeIsolated {
-            try ServiceContainer.shared.managedUpdateCoordinator.authorizeCheck()
-        }
-    }
-
-    nonisolated func updater(
-        _ updater: SPUUpdater,
-        shouldProceedWithUpdate updateItem: SUAppcastItem,
-        updateCheck: SPUUpdateCheck
-    ) throws {
-        let version = updateItem.displayVersionString
-        let userInitiated = updateCheck == .updates
-        try MainActor.assumeIsolated {
-            try ServiceContainer.shared.managedUpdateCoordinator.authorizeUpdate(
-                version: version,
-                userInitiated: userInitiated,
-                downloadsAutomatically: updater.automaticallyDownloadsUpdates
-            )
-        }
-    }
-
-    nonisolated func updaterShouldPromptForPermissionToCheck(forUpdates updater: SPUUpdater) -> Bool {
-        MainActor.assumeIsolated {
-            !ServiceContainer.shared.managedUpdateCoordinator.policy.suppressesAutomaticCheckPrompt
-        }
-    }
-}
-#endif
