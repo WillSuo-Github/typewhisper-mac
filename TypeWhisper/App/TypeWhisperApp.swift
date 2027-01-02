@@ -676,8 +676,6 @@ struct TypeWhisperApp<WindowConfiguration: ManagedAppWindowSceneConfiguration>: 
         let nextRoute: StartupSheetRoute?
         if manualIOSCompanionRequest {
             nextRoute = .iOSCompanion
-        } else if iOSCompanionPromoCoordinator.shouldPresentPrompt, !ManagedLaunchGate.suppressesOptionalPrompts {
-            nextRoute = .iOSCompanion
         } else {
             nextRoute = nil
         }
@@ -1296,7 +1294,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 NSApp.setActivationPolicy(.regular)
                 openSetupWindow()
             case .whatsNew:
-                showWhatsNew(coordinator: whatsNew)
+                // Suppress automatic "What's New" popups on launch; still
+                // accessible manually from About → New in TypeWhisper.
+                break
             case .settings:
                 openSettingsWindow()
             case .none:

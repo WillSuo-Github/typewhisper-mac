@@ -22,11 +22,11 @@ class MinimalIndicatorPanel: NSPanel {
     private var actionFeedbackMessage: String?
     private var actionFeedbackActionTitle: String?
     private var isMeetingCountdownPresented: Bool {
-        countdownModel.presentation != nil
+        false
     }
 
     private var isFeedbackInteractive: Bool {
-        isActionFeedbackInteractive || isMeetingCountdownPresented
+        false
     }
 
     convenience init(
@@ -217,29 +217,9 @@ class MinimalIndicatorPanel: NSPanel {
             }
             .store(in: &cancellables)
 
-        Publishers.CombineLatest3(vm.$state, vm.$actionFeedbackMessage, vm.$actionFeedbackActionTitle)
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] state, message, actionTitle in
-                self?.updateFeedbackInteraction(
-                    isInteractive: IndicatorFeedbackPanelLayout.isInteractive(
-                        state: state,
-                        message: message
-                    ),
-                    message: message,
-                    actionTitle: actionTitle
-                )
-            }
-            .store(in: &cancellables)
-
-        // A change between the start and the auto-stop countdown can also
-        // change which style shows it.
-        countdownModel.$presentation
-            .removeDuplicates()
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in
-                self?.updateVisibility(vm: vm, recorder: recorder)
-            }
-            .store(in: &cancellables)
+        // Floating text banners, countdowns, and error/recovery toasts are
+        // intentionally suppressed in minimal capsule mode so the panel never
+        // expands or blocks text fields underneath.
     }
 
     func updateVisibility(
@@ -270,24 +250,24 @@ class MinimalIndicatorPanel: NSPanel {
             previewActive: IndicatorPreviewSession.shared.isActive,
             isErrorFeedback: vm.actionFeedbackIsError && vm.actionFeedbackMessage != nil
         )
-        let normallyVisible = IndicatorPresentationState.shouldShow(
-            visibility: vm.notchIndicatorVisibility,
-            presentation: presentation
-        )
-        // Once text insertion has already completed with no feedback banner,
-        // dismiss the pure-waveform capsule immediately instead of spinning
-        // through the 1.5s post-insertion checkmark window.
-        let dismissCompletedWaveformInsert = vm.notchIndicatorVisibility == .duringActivity
-            && vm.notchIndicatorRightContent == .waveform
-            && presentation.source == .dictation
-            && presentation.state == .inserting
-            && vm.actionFeedbackMessage == nil
-        let shouldShowPanel = CalendarMeetingCountdownIndicatorPolicy.shouldShow(
-            normalVisibilityAllowsPresentation: normallyVisible && !dismissCompletedWaveformInsert,
-            countdownPresented: isMeetingCountdownPresented
-        )
+        // Pure-capsule visibility: only show during active recording/processing
+        // (or explicit screen preview / Always visible). Never pop up banners
+        // for inserting, empty speech, recovery, learning, errors, or countdowns.
+        let shouldShowPanel: Bool
+        if presentation.source == .preview {
+            shouldShowPanel = true
+        } else {
+            switch vm.notchIndicatorVisibility {
+            case .always:
+                shouldShowPanel = true
+            case .duringActivity:
+                shouldShowPanel = presentation.state == .recording || presentation.state == .processing
+            case .never:
+                shouldShowPanel = false
+            }
+        }
         CapsuleDiagnostics.log(
-            "panel.visibility state=\(presentation.state) source=\(presentation.source) show=\(shouldShowPanel) dismissInsert=\(dismissCompletedWaveformInsert)"
+            "panel.visibility state=\(presentation.state) source=\(presentation.source) show=\(shouldShowPanel)"
         )
         if shouldShowPanel {
             show()

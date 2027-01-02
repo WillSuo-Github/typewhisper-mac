@@ -64,7 +64,7 @@ private struct MinimalIndicatorPresentationView: View {
     }
 
     private var countdownPresentation: CalendarMeetingCountdownPresentation? {
-        countdownModel.presentation
+        nil
     }
 
     private var showsWaveform: Bool {
@@ -84,19 +84,15 @@ private struct MinimalIndicatorPresentationView: View {
         showsWaveform && waveformStyle != .siri27
     }
 
-    /// Keep the hidden panel completely transparent while idle (or after a clean
-    /// waveform insertion) in activity-only mode so SwiftUI never reveals or
-    /// cross-fades a stale glass pill or extra spinner alongside the capsule.
+    /// Keep the hidden panel completely transparent outside live recording and
+    /// processing in activity-only mode so SwiftUI never flashes a stale pill,
+    /// warning banner, or feedback toast alongside the capsule.
     private var showsHiddenIdlePlaceholder: Bool {
-        guard !showsExpandedMessage else { return false }
         switch presentation.state {
-        case .idle, .promptSelection, .promptProcessing:
-            return viewModel.notchIndicatorVisibility != .always
-        case .inserting:
-            return viewModel.notchIndicatorRightContent == .waveform
-                && viewModel.notchIndicatorVisibility != .always
-        default:
+        case .recording, .processing:
             return false
+        case .idle, .promptSelection, .promptProcessing, .inserting, .error:
+            return viewModel.notchIndicatorVisibility != .always
         }
     }
 
@@ -153,24 +149,19 @@ private struct MinimalIndicatorPresentationView: View {
     }
 
     private var actionFeedbackMessage: String? {
-        guard presentation.state == .inserting else { return nil }
-        return presentation.actionFeedbackMessage
+        nil
     }
 
     private var warningMessage: String? {
-        presentation.warningMessage
+        nil
     }
 
     private var errorMessage: String? {
-        guard case let .error(message) = presentation.state else { return nil }
-        return message
+        nil
     }
 
     private var showsExpandedMessage: Bool {
-        countdownPresentation != nil
-            || warningMessage != nil
-            || actionFeedbackMessage != nil
-            || errorMessage != nil
+        false
     }
 
     private var actionFeedbackBody: IndicatorFeedbackPanelLayout.FeedbackBody {
